@@ -1,0 +1,46 @@
+openapi: 3.1.0
+info:
+  title: Weather API
+  description: Daily weather forecasts by city
+  version: 1.0.0
+servers:
+  - url: https://api.weather.example.com
+paths:
+  /forecast:
+    get:
+      operationId: get_forecast
+      summary: Get a forecast
+      description: Get the daily weather forecast for a city on a date
+      parameters:
+        - name: city
+          in: query
+          required: true
+          description: City name, such as Paris
+          schema:
+            type: string
+        - name: date
+          in: query
+          required: false
+          description: Date in YYYY-MM-DD format, today when omitted
+          schema:
+            type: string
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  city:
+                    type: string
+                  date:
+                    type: string
+                  summary:
+                    type: string
+                  high_c:
+                    type: integer
+                  low_c:
+                    type: integer
+                  precipitation_pct:
+                    type: integer

@@ -1,0 +1,243 @@
+name: a2a-gateway-demo
+services:
+  zilla:
+    image: ghcr.io/aklivity/zilla:${ZILLA_VERSION:-2.9.0-rc2}
+    restart: unless-stopped
+    hostname: zilla.examples.dev
+    ports:
+      - 7114:7114
+      - 7118:7118
+      - 7161:7161
+      - 7190:7190
+    healthcheck:
+      interval: 5s
+      timeout: 3s
+      retries: 15
+      start_period: 15s
+      start_interval: 250ms
+      test: ["CMD", "sh", "-c", "test -f /var/run/zilla/ready"]
+    environment:
+      ZILLA_INCUBATOR_ENABLED: "true"
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      A2A_CARD_CACHE_JWT: eyJ0eXAiOiJKV1QiLCJhbGciOiJSUzI1NiIsImtpZCI6ImV4YW1wbGUifQ.eyJhdWQiOiJodHRwczovL2FwaS5leGFtcGxlLmNvbSIsImV4cCI6NDEwMjQ0NDgwMCwiaXNzIjoiaHR0cHM6Ly9hdXRoLmV4YW1wbGUuY29tIiwic2NvcGUiOiJhZ2VudHM6d2VhdGhlciBhZ2VudHM6ZmxpZ2h0cyBhZ2VudHM6aG90ZWxzIiwic3ViIjoiemlsbGEtY2FyZC1jYWNoZSJ9.Pan2SsPT_--ngsfmKjge-DtLg6AVHuKL_4Myi2_L1ii4AOXdLOStNdaceGWaN-vOv6KRVKm2NYijgz1y9Q0aQIByXUN9e5GOG2cyA3hKxVM9SBqQJhDPmf0IkdlZ1GiHA5Bg3AwOEBA9LV6IZ9SJik11VVF_OhH3cxwp0lGc56qvg2f9CJaH-btjW6WPopZWbRHINJC5S9rVeIe8_V5HEAnBOKWoLluYH4HGLr_w7yGGGlrdP6npg-opSgy0tozZU3O7Miv6SMwz4bdLsmm7kvjRG8S0TqcBBqZHoz0NFdkT-mBvAhOLVakScsesYd3mmsei1psO3ZIwggNUdbMHRw
+    volumes:
+      - ./etc:/etc/zilla
+    command: start -v -e
+    depends_on:
+      weather-agent:
+        condition: service_healthy
+      flights-agent:
+        condition: service_healthy
+      weather-api:
+        condition: service_healthy
+      hotels-api:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+
+  weather-agent:
+    image: node:20-alpine
+    restart: unless-stopped
+    working_dir: /app
+    command: ["node", "server.mjs"]
+    environment:
+      PORT: "8080"
+      AGENT_SLUG: weather
+      AGENT_NAME: Weather Agent
+      AGENT_DESCRIPTION: Answers questions about the weather forecast in any city
+      SKILL_NAME: Weather forecast
+      SKILL_DESCRIPTION: Daily weather forecast for a city on a date
+      SKILL_TAGS: weather,forecast,travel
+      SKILL_EXAMPLES: What is the weather in Paris this weekend?|Will it rain in Lisbon tomorrow?
+      TOOLKIT: weather
+      MODEL: claude-haiku-4-5
+      LLM_API_KEY: ${ANTHROPIC_API_KEY:-}
+      INSTRUCTIONS: You are a weather agent. Use the get_forecast tool to look up forecasts, then answer in two or three short sentences. If you have no tool, say that you can't look up forecasts right now.
+    volumes:
+      - ./agents:/app:ro
+    healthcheck:
+      interval: 5s
+      timeout: 3s
+      retries: 15
+      start_period: 5s
+      start_interval: 250ms
+      test: ["CMD", "nc", "-z", "127.0.0.1", "8080"]
+
+  flights-agent:
+    image: node:20-alpine
+    restart: unless-stopped
+    working_dir: /app
+    command: ["node", "server.mjs"]
+    environment:
+      PORT: "8080"
+      AGENT_SLUG: flights
+      AGENT_NAME: Flight Agent
+      AGENT_DESCRIPTION: Suggests flights between cities and books them
+      SKILL_NAME: Flight booking
+      SKILL_DESCRIPTION: Suggest flights for a trip and book a seat, recording the booking in Kafka
+      SKILL_TAGS: travel,airline,flights,booking
+      SKILL_EXAMPLES: Book a flight from London to Paris on Friday|Which bookings do I have?
+      TOOLKIT: kafka
+      MODEL: gpt-4o-mini
+      LLM_API_KEY: ${OPENAI_API_KEY:-}
+      INSTRUCTIONS: >-
+        You are a flight booking agent. Suggest one plausible flight with a made-up flight number and time.
+        To book it, call produce_message on the topic bookings with the key set to the passenger name and the value
+        set to a JSON object with passenger, from, to, date, flight and status "confirmed".
+        To list bookings, call consume_messages on the topic bookings. Keep answers short.
+    volumes:
+      - ./agents:/app:ro
+    healthcheck:
+      interval: 5s
+      timeout: 3s
+      retries: 15
+      start_period: 5s
+      start_interval: 250ms
+      test: ["CMD", "nc", "-z", "127.0.0.1", "8080"]
+
+  weather-api:
+    image: node:20-alpine
+    restart: unless-stopped
+    working_dir: /app
+    command: ["node", "server.mjs"]
+    environment:
+      PORT: "4010"
+    volumes:
+      - ./weather-api:/app:ro
+    healthcheck:
+      interval: 5s
+      timeout: 3s
+      retries: 15
+      start_period: 5s
+      start_interval: 250ms
+      test: ["CMD", "nc", "-z", "127.0.0.1", "4010"]
+
+  hotels-api:
+    image: node:20-alpine
+    restart: unless-stopped
+    working_dir: /app
+    command: ["node", "server.mjs"]
+    environment:
+      PORT: "4020"
+    volumes:
+      - ./hotels-api:/app:ro
+    healthcheck:
+      interval: 5s
+      timeout: 3s
+      retries: 15
+      start_period: 5s
+      start_interval: 250ms
+      test: ["CMD", "nc", "-z", "127.0.0.1", "4020"]
+
+  kafka:
+    image: apache/kafka:4.1.1
+    restart: unless-stopped
+    hostname: kafka.examples.dev
+    healthcheck:
+      test: /opt/kafka/bin/kafka-cluster.sh cluster-id --bootstrap-server kafka.examples.dev:29092 || exit 1
+      interval: 1s
+      timeout: 60s
+      retries: 60
+    environment:
+      KAFKA_NODE_ID: "1"
+      KAFKA_PROCESS_ROLES: "broker,controller"
+      KAFKA_CONTROLLER_QUORUM_VOTERS: "1@127.0.0.1:9093"
+      KAFKA_CONTROLLER_LISTENER_NAMES: "CONTROLLER"
+      KAFKA_LISTENERS: "INTERNAL://0.0.0.0:29092,CONTROLLER://0.0.0.0:9093"
+      KAFKA_ADVERTISED_LISTENERS: "INTERNAL://kafka.examples.dev:29092"
+      KAFKA_INTER_BROKER_LISTENER_NAME: "INTERNAL"
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: "INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT"
+      KAFKA_LOG_DIRS: "/tmp/logs"
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: "0"
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+
+  kafka-init:
+    image: apache/kafka:4.1.1
+    user: root
+    depends_on:
+      kafka:
+        condition: service_healthy
+        restart: true
+    deploy:
+      restart_policy:
+        condition: none
+        max_attempts: 0
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka.examples.dev:29092 --create --if-not-exists --topic bookings
+
+  kafka-ui:
+    image: ghcr.io/kafbat/kafka-ui:v1.0.0
+    restart: unless-stopped
+    ports:
+      - 8080:8080
+    depends_on:
+      kafka:
+        condition: service_healthy
+        restart: true
+    environment:
+      KAFKA_CLUSTERS_0_NAME: local
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka.examples.dev:29092
+
+  gradio:
+    build: ./client
+    restart: unless-stopped
+    ports:
+      - 7860:7860
+    environment:
+      A2A_URL: http://zilla:7118/a2a
+      PUBLIC_A2A_URL: http://localhost:7118/a2a
+    volumes:
+      - ./private.pem:/private.pem:ro
+    depends_on:
+      zilla:
+        condition: service_healthy
+
+  a2a-client:
+    build: ./client
+    deploy:
+      replicas: 0
+    environment:
+      A2A_URL: http://zilla:7118/a2a
+    volumes:
+      - ./private.pem:/private.pem:ro
+    entrypoint: ["python", "cli.py"]
+
+  prometheus:
+    image: prom/prometheus:v3.15.0
+    restart: unless-stopped
+    ports:
+      - 9090:9090
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    depends_on:
+      zilla:
+        condition: service_healthy
+
+  grafana:
+    image: grafana/grafana:13.2.3
+    restart: unless-stopped
+    ports:
+      - 3000:3000
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/a2a-gateway.json
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+    healthcheck:
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 30s
+      start_interval: 500ms
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:3000/api/health"]
+    depends_on:
+      - prometheus
+
+networks:
+  default:
+    driver: bridge
