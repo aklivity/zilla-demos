@@ -23,7 +23,7 @@ function forecast(city, date)
         summary: SUMMARIES[h % SUMMARIES.length],
         high_c: low + 4 + (h % 7),
         low_c: low,
-        precipitation_pct: (h >> 3) % 90
+        precipitation_pct: (h >>> 3) % 90
     };
 }
 

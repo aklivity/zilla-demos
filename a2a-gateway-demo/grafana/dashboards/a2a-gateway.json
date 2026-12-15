@@ -3,9 +3,7 @@
   "title": "Zilla A2A Gateway",
   "tags": [
     "zilla",
-    "a2a",
-    "mcp",
-    "llm"
+    "a2a"
   ],
   "timezone": "browser",
   "schemaVersion": 39,
@@ -45,7 +43,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(a2a_message_send_total{binding=\"north_a2a_server\"}) + sum(a2a_message_stream_total{binding=\"north_a2a_server\"}) or vector(0)",
+          "expr": "sum(a2a_message_send_total{binding=\"north_a2a_proxy\"}) + sum(a2a_message_stream_total{binding=\"north_a2a_proxy\"}) or vector(0)",
           "legendFormat": "",
           "instant": true,
           "range": false
@@ -105,7 +103,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(a2a_task_completed_total{binding=\"north_a2a_server\"}) or vector(0)",
+          "expr": "sum(a2a_task_completed_total{binding=\"north_a2a_proxy\"}) or vector(0)",
           "legendFormat": "",
           "instant": true,
           "range": false
@@ -165,7 +163,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(a2a_task_failed_total{binding=\"north_a2a_server\"}) + sum(a2a_task_rejected_total{binding=\"north_a2a_server\"}) or vector(0)",
+          "expr": "sum(a2a_task_failed_total{binding=\"north_a2a_proxy\"}) + sum(a2a_task_rejected_total{binding=\"north_a2a_proxy\"}) or vector(0)",
           "legendFormat": "",
           "instant": true,
           "range": false
@@ -266,8 +264,8 @@
     {
       "id": 5,
       "type": "stat",
-      "title": "MCP tool calls",
-      "description": "Tool calls the agents made through the MCP Gateway.",
+      "title": "Push registrations",
+      "description": "Webhooks callers registered for push notifications.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -285,7 +283,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(mcp_tools_call_total{binding=\"north_mcp_server\",tool=~\".+__.+\"}) or vector(0)",
+          "expr": "sum(a2a_push_config_create_total{binding=\"north_a2a_server\",outcome=\"ok\"}) or vector(0)",
           "legendFormat": "",
           "instant": true,
           "range": false
@@ -293,7 +291,6 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "short",
           "color": {
             "mode": "fixed",
             "fixedColor": "purple"
@@ -326,8 +323,8 @@
     {
       "id": 6,
       "type": "stat",
-      "title": "LLM tokens",
-      "description": "Tokens the agents used through the LLM Gateway.",
+      "title": "Tasks canceled",
+      "description": "Tasks that ended canceled.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -345,7 +342,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum({__name__=~\"llm_tokens_(input|output)_sum\",binding=~\"south_llm_client_.*\",requested!=\"\"}) or vector(0)",
+          "expr": "sum(a2a_task_canceled_total{binding=\"north_a2a_proxy\"}) or vector(0)",
           "legendFormat": "",
           "instant": true,
           "range": false
@@ -353,7 +350,6 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "short",
           "color": {
             "mode": "fixed",
             "fixedColor": "yellow"
@@ -405,7 +401,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (agent) ({__name__=~\"a2a_message_(send|stream)_total\",binding=\"north_a2a_server\",agent!=\"\"})",
+          "expr": "sum by (agent) ({__name__=~\"a2a_message_(send|stream)_total\",binding=\"north_a2a_proxy\",agent!=\"\"})",
           "legendFormat": "{{agent}}",
           "instant": true,
           "range": false
@@ -458,7 +454,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(a2a_task_completed_total{binding=\"north_a2a_server\"})",
+          "expr": "sum(a2a_task_completed_total{binding=\"north_a2a_proxy\"})",
           "legendFormat": "completed",
           "instant": true,
           "range": false
@@ -469,7 +465,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(a2a_task_input_required_total{binding=\"north_a2a_server\"})",
+          "expr": "sum(a2a_task_input_required_total{binding=\"north_a2a_proxy\"})",
           "legendFormat": "input required",
           "instant": true,
           "range": false
@@ -480,7 +476,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(a2a_task_canceled_total{binding=\"north_a2a_server\"})",
+          "expr": "sum(a2a_task_canceled_total{binding=\"north_a2a_proxy\"})",
           "legendFormat": "canceled",
           "instant": true,
           "range": false
@@ -491,7 +487,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(a2a_task_failed_total{binding=\"north_a2a_server\"})",
+          "expr": "sum(a2a_task_failed_total{binding=\"north_a2a_proxy\"})",
           "legendFormat": "failed",
           "instant": true,
           "range": false
@@ -502,7 +498,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(a2a_task_rejected_total{binding=\"north_a2a_server\"})",
+          "expr": "sum(a2a_task_rejected_total{binding=\"north_a2a_proxy\"})",
           "legendFormat": "rejected",
           "instant": true,
           "range": false
@@ -555,7 +551,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.95, sum by (le, agent) (rate({__name__=~\"a2a_message_(send|stream)_duration_milliseconds_bucket\",binding=\"north_a2a_server\",agent!=\"\"}[1m])))",
+          "expr": "histogram_quantile(0.95, sum by (le, agent) (rate({__name__=~\"a2a_message_(send|stream)_duration_milliseconds_bucket\",binding=\"north_a2a_proxy\",agent!=\"\"}[1m])))",
           "legendFormat": "{{agent}}",
           "instant": false,
           "range": true
@@ -588,8 +584,8 @@
     {
       "id": 10,
       "type": "bargauge",
-      "title": "MCP tool calls by tool",
-      "description": "Tool calls through the MCP Gateway.",
+      "title": "A2A operations",
+      "description": "Requests for each A2A operation, such as SendMessage, GetTask, and CancelTask.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -597,7 +593,7 @@
       "gridPos": {
         "x": 0,
         "y": 12,
-        "w": 8,
+        "w": 12,
         "h": 8
       },
       "targets": [
@@ -607,76 +603,8 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (tool) (mcp_tools_call_total{binding=\"north_mcp_server\",tool=~\".+__.+\"})",
-          "legendFormat": "{{tool}}",
-          "instant": true,
-          "range": false
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "min": 0,
-          "color": {
-            "mode": "palette-classic"
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "orientation": "horizontal",
-        "displayMode": "gradient",
-        "showUnfilled": true,
-        "valueMode": "color",
-        "namePlacement": "top",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "text": {
-          "titleSize": 14,
-          "valueSize": 20
-        }
-      }
-    },
-    {
-      "id": 11,
-      "type": "bargauge",
-      "title": "LLM tokens by model",
-      "description": "Tokens per model through the LLM Gateway.",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      },
-      "gridPos": {
-        "x": 8,
-        "y": 12,
-        "w": 8,
-        "h": 8
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "expr": "sum by (requested) (llm_tokens_input_sum{binding=~\"south_llm_client_.*\",requested!=\"\"})",
-          "legendFormat": "{{requested}} input",
-          "instant": true,
-          "range": false
-        },
-        {
-          "refId": "B",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "expr": "sum by (requested) (llm_tokens_output_sum{binding=~\"south_llm_client_.*\",requested!=\"\"})",
-          "legendFormat": "{{requested}} output",
+          "expr": "sum by (operation) ({__name__=~\"a2a_.+_total\",binding=\"north_a2a_server\",operation!=\"\"})",
+          "legendFormat": "{{operation}}",
           "instant": true,
           "range": false
         }
@@ -713,16 +641,16 @@
     {
       "id": 12,
       "type": "timeseries",
-      "title": "LLM latency p95 by model",
-      "description": "95th percentile model latency through the LLM Gateway.",
+      "title": "Requests per second by agent",
+      "description": "Messages sent to each agent per second.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
       "gridPos": {
-        "x": 16,
+        "x": 12,
         "y": 12,
-        "w": 8,
+        "w": 12,
         "h": 8
       },
       "targets": [
@@ -732,15 +660,15 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.95, sum by (le, requested) (rate(llm_duration_milliseconds_bucket{binding=~\"south_llm_client_.*\",requested!=\"\"}[1m])))",
-          "legendFormat": "{{requested}}",
+          "expr": "sum by (agent) (rate({__name__=~\"a2a_message_(send|stream)_total\",binding=\"north_a2a_proxy\",agent!=\"\"}[1m]))",
+          "legendFormat": "{{agent}}",
           "instant": false,
           "range": true
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "ms",
+          "unit": "reqps",
           "color": {
             "mode": "palette-classic"
           },

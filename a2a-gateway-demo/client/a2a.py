@@ -7,6 +7,8 @@ import httpx
 import jwt
 
 A2A_URL = os.environ.get("A2A_URL", "http://zilla:7118/a2a").rstrip("/")
+AGUI_URL = os.environ.get("AGUI_URL", "http://zilla:7117/agents").rstrip("/")
+WEBHOOK_URL = os.environ.get("WEBHOOK_URL", "http://webhook:9000").rstrip("/")
 PRIVATE_KEY_PATH = os.environ.get("PRIVATE_KEY_PATH", "/private.pem")
 
 AGENTS = ["weather", "flights", "hotels", "discovery"]
@@ -17,8 +19,8 @@ TOKEN_NONE = "No token"
 TOKENS = [TOKEN_FULL, TOKEN_PARTNER, TOKEN_NONE]
 
 SCOPES = {
-    TOKEN_FULL: "agents:weather agents:flights agents:hotels weather:tools kafka:tools",
-    TOKEN_PARTNER: "agents:weather weather:tools",
+    TOKEN_FULL: "agents:weather agents:flights agents:hotels",
+    TOKEN_PARTNER: "agents:weather",
 }
 
 TERMINAL = {"TASK_STATE_COMPLETED", "TASK_STATE_FAILED", "TASK_STATE_CANCELED", "TASK_STATE_REJECTED"}
@@ -216,3 +218,45 @@ def discover(query, token_name):
     rows = [[a.get("agent"), a.get("name"), a.get("description"),
              ", ".join(s.get("name", s.get("id", "")) for s in a.get("skills", [])), a.get("score")] for a in agents]
     return rows, exchange
+
+
+def register_push(agent, task_id, token_name):
+    hook = f"{WEBHOOK_URL}/hooks/{task_id}"
+    params = {"taskId": task_id, "configId": f"push-{task_id}",
+              "config": {"url": hook, "token": uuid.uuid4().hex[:12]}}
+    body = rpc("CreateTaskPushNotificationConfig", params)
+    response = httpx.post(f"{A2A_URL}/{agent}", headers=headers(token_name), json=body, timeout=30)
+    try:
+        reply = response.json()
+    except ValueError:
+        reply = {"status": response.status_code, "body": response.text}
+    return response.status_code, body, reply
+
+
+def notifications(task_id):
+    response = httpx.get(f"{WEBHOOK_URL}/notifications", params={"hook": task_id}, timeout=10)
+    return response.json() if response.status_code == 200 else []
+
+
+def agui_run(agent, token_name, thread_id, text=None, resume=None):
+    body = {"threadId": thread_id, "runId": str(uuid.uuid4()), "messages": []}
+    if text:
+        body["messages"] = [{"id": str(uuid.uuid4()), "role": "user", "content": text}]
+    if resume:
+        body["resume"] = [resume]
+    request_headers = {"content-type": "application/json", "accept": "text/event-stream"}
+    bearer = token(token_name)
+    if bearer:
+        request_headers["authorization"] = f"Bearer {bearer}"
+    events = []
+    try:
+        with httpx.stream("POST", f"{AGUI_URL}/{agent}", headers=request_headers, json=body, timeout=180) as response:
+            if response.status_code != 200:
+                yield response.status_code, body, events, f"{response.status_code} {response.reason_phrase}"
+                return
+            for line in response.iter_lines():
+                if line.startswith("data:"):
+                    events.append(json.loads(line[5:].strip()))
+                    yield 200, body, events, None
+    except httpx.HTTPError as error:
+        yield None, body, events, str(error)

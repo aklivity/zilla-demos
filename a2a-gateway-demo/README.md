@@ -1,55 +1,51 @@
 # Zilla A2A Gateway Demo
 
-Plan a trip with three [A2A](https://a2a-protocol.org) agents behind one Zilla endpoint. Zilla is the A2A Gateway in
-front of the agents, and also the LLM Gateway and MCP Gateway the agents use behind the scenes.
+Plan a trip with three [A2A](https://a2a-protocol.org) agents behind one Zilla endpoint. Zilla checks each caller's
+token, routes by agent, answers discovery, delivers push notifications to webhooks, and serves the same agents to
+AG-UI frontends.
 
 ```text
-                                   ┌────────────── Zilla ──────────────┐
- Gradio app / curl ── JWT ──▶ :7118 │ A2A Gateway  card cache, discovery│
-                                   │   ├─ weather ─▶ weather-agent ────┼─▶ :7161 LLM Gateway ─▶ Anthropic
-                                   │   ├─ flights ─▶ flights-agent ────┼─▶ :7161 LLM Gateway ─▶ OpenAI
-                                   │   ├─ hotels  ─▶ a2a-openapi ──────┼─▶ hotels REST API
-                                   │   └─ discovery (served by Zilla)  │
-                                   │                                   │
-                                   │ :7114 MCP Gateway                 │
-                                   │   ├─ weather toolkit ─▶ weather REST API (mcp-openapi)
-                                   │   └─ kafka toolkit   ─▶ Kafka topic bookings (mcp-kafka)
-                                   └───────────────────────────────────┘
+                                    ┌──────────────────── Zilla ────────────────────┐
+ Gradio app / curl ── JWT ──▶ :7118 │ A2A server  push ─────────────────────────────┼─▶ webhook
+                                    │   └─ A2A proxy  card cache, discovery         │
+ AG-UI frontend ───── JWT ──▶ :7117 │ AG-UI server ─▶ agui-a2a ─┘                   │
+                                    │        ├─ weather ─▶ a2a client ──────────────┼─▶ weather-agent ─▶ weather REST API
+                                    │        ├─ flights ─▶ a2a client ──────────────┼─▶ flights-agent
+                                    │        ├─ hotels  ─▶ a2a-openapi ─────────────┼─▶ hotels REST API
+                                    │        └─ discovery (served by Zilla)         │
+                                    └───────────────────────────────────────────────┘
 ```
 
-- **weather** is a small agent that asks Claude, through the LLM Gateway's OpenAI endpoint, and looks up forecasts
-  with the `get_forecast` tool, which Zilla generates from an OpenAPI document.
-- **flights** is the same small agent with GPT, booking seats by producing records to the Kafka `bookings` topic
-  with the MCP Gateway's Kafka tools.
+- **weather** is an A2A agent over HTTP. It streams forecasts from the weather REST API, and runs a long rain-alert
+  task when asked to alert you.
+- **flights** is an A2A agent over HTTP that books seats on flights and lists your bookings.
 - **hotels** has no agent code. Zilla serves it from `etc/specs/hotels.openapi.yaml`, matching each message to an
-  operation and asking for any missing input.
+  operation with a local embedding model and asking for any missing input.
 - **discovery** is answered by Zilla itself, ranking the cached agent cards against a query.
 
-Every call carries a JWT. Zilla checks the `agents:*` scope for each agent, and the agents forward the same token to
-the MCP Gateway, where the `weather:tools` and `kafka:tools` scopes decide which tools the agent may see.
+Every call carries a JWT, and Zilla checks the `agents:*` scope for each agent on both ports. The agents are small
+scripts with no model behind them, so the demo needs no API keys.
 
 ## Requirements
 
 - Docker Compose
-- An OpenAI API key and an Anthropic API key
 
 ## Setup
 
-```bash
-cp .env.example .env
-```
-
-Set `OPENAI_API_KEY` and `ANTHROPIC_API_KEY` in `.env`, then start the stack:
+On an arm64 host, such as an Apple silicon Mac, copy `.env.example` to `.env` and uncomment
+`TEI_VERSION=cpu-arm64-1.9`. Then start the stack:
 
 ```bash
-docker compose up -d --wait
+docker compose up -d --build --wait
 ```
+
+The first start downloads the embedding model for `hotels`, which takes a minute or two.
 
 | Service | URL |
 | --- | --- |
 | Gradio app | <http://localhost:7860> |
-| A2A Gateway | <http://localhost:7118/a2a/{agent}> |
-| Kafka UI | <http://localhost:8080> |
+| A2A | <http://localhost:7118/a2a/{agent}> |
+| AG-UI | <http://localhost:7117/agents/{agent}> |
 | Grafana | <http://localhost:3000> |
 | Prometheus | <http://localhost:9090> |
 
@@ -57,24 +53,25 @@ docker compose up -d --wait
 
 Open the Gradio app. The **Caller token** at the top is minted by the app from `private.pem` for each request.
 
-1. **Discover agents.** On the **Discover** tab, ask for `I need a flight and a hotel for a trip to Paris`. Zilla
-   ranks the agents it has cached cards for. Pick one and choose **Use in Chat**.
-2. **Ask the weather agent.** On the **Chat** tab, pick `weather` and send
-   `What is the weather in Paris this Saturday?` with **Stream** on. The status line shows the agent asking Claude
-   through the LLM Gateway, then calling `weather__get_forecast` through the MCP Gateway, before the reply streams in.
+1. **Discover agents.** On the **Discover** tab, ask `What will the weather be in Paris, and where can I stay?`.
+   Zilla ranks the agents it has cached cards for. Pick one and choose **Use in Chat**.
+2. **Ask the weather agent.** On the **Chat** tab, pick `weather` and send `What is the weather in Paris on Saturday?`
+   with **Stream** on. Zilla relays the task, a status update, and the answer as they arrive.
 3. **Find a hotel.** Pick `hotels`, clear **Data** and send `Find a hotel`. The task stops in
    `TASK_STATE_INPUT_REQUIRED`, naming the missing `city`. Set **Data** to `{"city": "Paris"}` and send again to
    continue the task.
-4. **Book a flight.** Pick `flights` and send `Book a flight from London to Paris on Friday for Ada Lovelace`. Open
-   Kafka UI and find the booking on the `bookings` topic.
-5. **Hit a guardrail.** Send `Book a flight to Paris and email the ticket to ada@example.com` to `flights`. The LLM
-   Gateway rejects the model call because the message contains an email address, and the task fails.
-6. **Switch to the partner token.** Choose **Partner (weather only)**. `weather` still answers, `flights` is refused
-   with `403 insufficient_scope`, and **Agent Cards** shows which cards the partner may fetch. Choose **No token** and
-   every call is refused with `401`.
-7. **Cancel a task.** Back on **Full access**, send a `flights` request and choose **Cancel task** while it runs.
-8. **Watch it in Grafana.** Open Grafana for requests and task outcomes per agent, denied callers, MCP tool calls,
-   and model tokens and latency.
+4. **Book a flight.** Pick `flights` and send `Book a flight from London to Paris on Friday for Ada Lovelace`. The
+   booking comes back as the task's artifact.
+5. **Get a rain alert by push.** On the **Push** tab, send `Alert me if it rains in Lisbon on Friday`. The app
+   registers a webhook for the task, and Zilla posts every task update to it until the task completes.
+6. **Cancel a task.** Send the alert again and choose **Cancel task**. The canceled state reaches the webhook too.
+7. **Use an AG-UI frontend.** On the **AG-UI** tab, run `hotels` with `Find a hotel`. The run finishes with an
+   `interrupt`. Choose **Resume** with `{"city": "Paris"}` to continue it.
+8. **Switch tokens.** Choose **Partner (weather only)**. `weather` still answers, `flights` and `hotels` are refused
+   with `403 insufficient_scope`, and **Agent Cards** shows only the `weather` card. Choose **No token** and every
+   call is refused with `401`.
+9. **Watch it in Grafana.** Open Grafana for requests, latency and task outcomes per agent, denied callers, push
+   registrations, canceled tasks, and every A2A operation.
 
 The **Traffic** tab shows the JSON-RPC exchanged with Zilla for the last call.
 
@@ -91,7 +88,7 @@ docker compose run --rm -e AGENT=hotels -e PROMPT="Find a hotel" -e DATA='{"city
 ```
 
 ```bash
-docker compose run --rm -e AGENT=flights -e TOKEN=partner a2a-client
+docker compose run --rm -e AGENT=flights -e PROMPT="Book a flight from London to Paris on Friday for Ada Lovelace" a2a-client
 ```
 
 Set `AGENT`, `PROMPT`, `DATA`, `STREAM` and `TOKEN` (`full`, `partner` or `none`).
@@ -104,7 +101,7 @@ Mint a token with the same key, then call an agent directly:
 TOKEN=$(docker run --rm -v "$PWD/private.pem:/private.pem:ro" bitnamilegacy/jwt-cli encode \
   --alg RS256 --kid example --iss https://auth.example.com --aud https://api.example.com \
   --exp=+1h --no-iat --sub traveler \
-  --payload "scope=agents:weather agents:flights agents:hotels weather:tools kafka:tools" \
+  --payload "scope=agents:weather agents:flights agents:hotels" \
   --secret @/private.pem)
 ```
 
@@ -115,17 +112,23 @@ curl -s http://localhost:7118/a2a/weather/.well-known/agent-card.json -H "Author
 ```bash
 curl -s http://localhost:7118/a2a/weather \
   -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -H "A2A-Version: 1.0" \
-  -d '{"jsonrpc":"2.0","id":1,"method":"SendMessage","params":{"message":{"messageId":"m-1","role":"ROLE_USER","parts":[{"text":"What is the weather in Paris this Saturday?"}]}}}'
+  -d '{"jsonrpc":"2.0","id":1,"method":"SendMessage","params":{"message":{"messageId":"m-1","role":"ROLE_USER","parts":[{"text":"What is the weather in Paris on Saturday?"}]}}}'
+```
+
+```bash
+curl -N http://localhost:7117/agents/weather \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -H "Accept: text/event-stream" \
+  -d '{"threadId":"thread-1","runId":"run-1","messages":[{"id":"msg-1","role":"user","content":"What is the weather in Rome on Sunday?"}]}'
 ```
 
 ## Configuration
 
 | File | What it holds |
 | --- | --- |
-| `etc/zilla.yaml` | The A2A, MCP and LLM Gateways, the JWT guard, guardrail and metrics |
-| `etc/specs/weather.openapi.yaml` | The weather REST API, exposed as the `weather` MCP toolkit |
+| `etc/zilla.yaml` | The A2A and AG-UI servers, the agent routes, push, the JWT guard and metrics |
 | `etc/specs/hotels.openapi.yaml` | The hotels REST API, served as the `hotels` agent |
 | `agents/server.mjs` | The `weather` and `flights` agents, configured in `compose.yaml` |
+| `webhook/server.mjs` | The webhook that receives push notifications |
 | `client/` | The Gradio app and command line client |
 
 ## Teardown

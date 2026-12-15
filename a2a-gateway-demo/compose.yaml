@@ -5,9 +5,8 @@ services:
     restart: unless-stopped
     hostname: zilla.examples.dev
     ports:
-      - 7114:7114
+      - 7117:7117
       - 7118:7118
-      - 7161:7161
       - 7190:7190
     healthcheck:
       interval: 5s
@@ -18,7 +17,6 @@ services:
       test: ["CMD", "sh", "-c", "test -f /var/run/zilla/ready"]
     environment:
       ZILLA_INCUBATOR_ENABLED: "true"
-      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       A2A_CARD_CACHE_JWT: eyJ0eXAiOiJKV1QiLCJhbGciOiJSUzI1NiIsImtpZCI6ImV4YW1wbGUifQ.eyJhdWQiOiJodHRwczovL2FwaS5leGFtcGxlLmNvbSIsImV4cCI6NDEwMjQ0NDgwMCwiaXNzIjoiaHR0cHM6Ly9hdXRoLmV4YW1wbGUuY29tIiwic2NvcGUiOiJhZ2VudHM6d2VhdGhlciBhZ2VudHM6ZmxpZ2h0cyBhZ2VudHM6aG90ZWxzIiwic3ViIjoiemlsbGEtY2FyZC1jYWNoZSJ9.Pan2SsPT_--ngsfmKjge-DtLg6AVHuKL_4Myi2_L1ii4AOXdLOStNdaceGWaN-vOv6KRVKm2NYijgz1y9Q0aQIByXUN9e5GOG2cyA3hKxVM9SBqQJhDPmf0IkdlZ1GiHA5Bg3AwOEBA9LV6IZ9SJik11VVF_OhH3cxwp0lGc56qvg2f9CJaH-btjW6WPopZWbRHINJC5S9rVeIe8_V5HEAnBOKWoLluYH4HGLr_w7yGGGlrdP6npg-opSgy0tozZU3O7Miv6SMwz4bdLsmm7kvjRG8S0TqcBBqZHoz0NFdkT-mBvAhOLVakScsesYd3mmsei1psO3ZIwggNUdbMHRw
     volumes:
       - ./etc:/etc/zilla
@@ -28,12 +26,12 @@ services:
         condition: service_healthy
       flights-agent:
         condition: service_healthy
-      weather-api:
-        condition: service_healthy
       hotels-api:
         condition: service_healthy
-      kafka-init:
-        condition: service_completed_successfully
+      tei:
+        condition: service_healthy
+      webhook:
+        condition: service_healthy
 
   weather-agent:
     image: node:20-alpine
@@ -44,15 +42,12 @@ services:
       PORT: "8080"
       AGENT_SLUG: weather
       AGENT_NAME: Weather Agent
-      AGENT_DESCRIPTION: Answers questions about the weather forecast in any city
+      AGENT_DESCRIPTION: Answers questions about the weather forecast in a city, and watches the forecast to send rain alerts
       SKILL_NAME: Weather forecast
-      SKILL_DESCRIPTION: Daily weather forecast for a city on a date
-      SKILL_TAGS: weather,forecast,travel
-      SKILL_EXAMPLES: What is the weather in Paris this weekend?|Will it rain in Lisbon tomorrow?
-      TOOLKIT: weather
-      MODEL: claude-haiku-4-5
-      LLM_API_KEY: ${ANTHROPIC_API_KEY:-}
-      INSTRUCTIONS: You are a weather agent. Use the get_forecast tool to look up forecasts, then answer in two or three short sentences. If you have no tool, say that you can't look up forecasts right now.
+      SKILL_DESCRIPTION: Daily weather forecast for a city on a date, or a rain alert for a trip
+      SKILL_TAGS: weather,forecast,rain,travel
+      SKILL_EXAMPLES: What is the weather in Paris on Saturday?|Alert me if it rains in Lisbon on Friday
+      WEATHER_API: http://weather-api:4010
     volumes:
       - ./agents:/app:ro
     healthcheck:
@@ -74,17 +69,9 @@ services:
       AGENT_NAME: Flight Agent
       AGENT_DESCRIPTION: Suggests flights between cities and books them
       SKILL_NAME: Flight booking
-      SKILL_DESCRIPTION: Suggest flights for a trip and book a seat, recording the booking in Kafka
+      SKILL_DESCRIPTION: Book a seat on a flight between two cities and list your bookings
       SKILL_TAGS: travel,airline,flights,booking
-      SKILL_EXAMPLES: Book a flight from London to Paris on Friday|Which bookings do I have?
-      TOOLKIT: kafka
-      MODEL: gpt-4o-mini
-      LLM_API_KEY: ${OPENAI_API_KEY:-}
-      INSTRUCTIONS: >-
-        You are a flight booking agent. Suggest one plausible flight with a made-up flight number and time.
-        To book it, call produce_message on the topic bookings with the key set to the passenger name and the value
-        set to a JSON object with passenger, from, to, date, flight and status "confirmed".
-        To list bookings, call consume_messages on the topic bookings. Keep answers short.
+      SKILL_EXAMPLES: Book a flight from London to Paris on Friday for Ada Lovelace|Which bookings do I have?
     volumes:
       - ./agents:/app:ro
     healthcheck:
@@ -129,57 +116,40 @@ services:
       start_interval: 250ms
       test: ["CMD", "nc", "-z", "127.0.0.1", "4020"]
 
-  kafka:
-    image: apache/kafka:4.1.1
+  webhook:
+    image: node:20-alpine
     restart: unless-stopped
-    hostname: kafka.examples.dev
-    healthcheck:
-      test: /opt/kafka/bin/kafka-cluster.sh cluster-id --bootstrap-server kafka.examples.dev:29092 || exit 1
-      interval: 1s
-      timeout: 60s
-      retries: 60
+    working_dir: /app
+    command: ["node", "server.mjs"]
     environment:
-      KAFKA_NODE_ID: "1"
-      KAFKA_PROCESS_ROLES: "broker,controller"
-      KAFKA_CONTROLLER_QUORUM_VOTERS: "1@127.0.0.1:9093"
-      KAFKA_CONTROLLER_LISTENER_NAMES: "CONTROLLER"
-      KAFKA_LISTENERS: "INTERNAL://0.0.0.0:29092,CONTROLLER://0.0.0.0:9093"
-      KAFKA_ADVERTISED_LISTENERS: "INTERNAL://kafka.examples.dev:29092"
-      KAFKA_INTER_BROKER_LISTENER_NAME: "INTERNAL"
-      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: "INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT"
-      KAFKA_LOG_DIRS: "/tmp/logs"
-      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: "0"
-      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
-      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
-      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
-
-  kafka-init:
-    image: apache/kafka:4.1.1
-    user: root
-    depends_on:
-      kafka:
-        condition: service_healthy
-        restart: true
-    deploy:
-      restart_policy:
-        condition: none
-        max_attempts: 0
-    entrypoint: ["/bin/sh", "-c"]
-    command:
-      - /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka.examples.dev:29092 --create --if-not-exists --topic bookings
-
-  kafka-ui:
-    image: ghcr.io/kafbat/kafka-ui:v1.0.0
-    restart: unless-stopped
+      PORT: "9000"
     ports:
-      - 8080:8080
-    depends_on:
-      kafka:
-        condition: service_healthy
-        restart: true
-    environment:
-      KAFKA_CLUSTERS_0_NAME: local
-      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka.examples.dev:29092
+      - 9000:9000
+    volumes:
+      - ./webhook:/app:ro
+    healthcheck:
+      interval: 5s
+      timeout: 3s
+      retries: 15
+      start_period: 5s
+      start_interval: 250ms
+      test: ["CMD", "nc", "-z", "127.0.0.1", "9000"]
+
+  tei:
+    image: ghcr.io/huggingface/text-embeddings-inference:${TEI_VERSION:-cpu-1.9}
+    restart: unless-stopped
+    hostname: tei
+    command:
+      - --model-id=sentence-transformers/all-MiniLM-L6-v2
+    volumes:
+      - tei-cache:/data
+    healthcheck:
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 180s
+      start_interval: 500ms
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:80/health"]
 
   gradio:
     build: ./client
@@ -188,7 +158,10 @@ services:
       - 7860:7860
     environment:
       A2A_URL: http://zilla:7118/a2a
+      AGUI_URL: http://zilla:7117/agents
+      WEBHOOK_URL: http://webhook:9000
       PUBLIC_A2A_URL: http://localhost:7118/a2a
+      PUBLIC_AGUI_URL: http://localhost:7117/agents
     volumes:
       - ./private.pem:/private.pem:ro
     depends_on:
@@ -201,6 +174,8 @@ services:
       replicas: 0
     environment:
       A2A_URL: http://zilla:7118/a2a
+      AGUI_URL: http://zilla:7117/agents
+      WEBHOOK_URL: http://webhook:9000
     volumes:
       - ./private.pem:/private.pem:ro
     entrypoint: ["python", "cli.py"]
@@ -237,6 +212,9 @@ services:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:3000/api/health"]
     depends_on:
       - prometheus
+
+volumes:
+  tei-cache:
 
 networks:
   default:
