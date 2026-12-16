@@ -1,0 +1,221 @@
+name: a2a-gateway-demo
+services:
+  zilla:
+    image: ghcr.io/aklivity/zilla:${ZILLA_VERSION:-2.9.0-rc2}
+    restart: unless-stopped
+    hostname: zilla.examples.dev
+    ports:
+      - 7117:7117
+      - 7118:7118
+      - 7190:7190
+    healthcheck:
+      interval: 5s
+      timeout: 3s
+      retries: 15
+      start_period: 15s
+      start_interval: 250ms
+      test: ["CMD", "sh", "-c", "test -f /var/run/zilla/ready"]
+    environment:
+      ZILLA_INCUBATOR_ENABLED: "true"
+      A2A_CARD_CACHE_JWT: eyJ0eXAiOiJKV1QiLCJhbGciOiJSUzI1NiIsImtpZCI6ImV4YW1wbGUifQ.eyJhdWQiOiJodHRwczovL2FwaS5leGFtcGxlLmNvbSIsImV4cCI6NDEwMjQ0NDgwMCwiaXNzIjoiaHR0cHM6Ly9hdXRoLmV4YW1wbGUuY29tIiwic2NvcGUiOiJhZ2VudHM6d2VhdGhlciBhZ2VudHM6ZmxpZ2h0cyBhZ2VudHM6aG90ZWxzIiwic3ViIjoiemlsbGEtY2FyZC1jYWNoZSJ9.Pan2SsPT_--ngsfmKjge-DtLg6AVHuKL_4Myi2_L1ii4AOXdLOStNdaceGWaN-vOv6KRVKm2NYijgz1y9Q0aQIByXUN9e5GOG2cyA3hKxVM9SBqQJhDPmf0IkdlZ1GiHA5Bg3AwOEBA9LV6IZ9SJik11VVF_OhH3cxwp0lGc56qvg2f9CJaH-btjW6WPopZWbRHINJC5S9rVeIe8_V5HEAnBOKWoLluYH4HGLr_w7yGGGlrdP6npg-opSgy0tozZU3O7Miv6SMwz4bdLsmm7kvjRG8S0TqcBBqZHoz0NFdkT-mBvAhOLVakScsesYd3mmsei1psO3ZIwggNUdbMHRw
+    volumes:
+      - ./etc:/etc/zilla
+    command: start -v -e
+    depends_on:
+      weather-agent:
+        condition: service_healthy
+      flights-agent:
+        condition: service_healthy
+      hotels-api:
+        condition: service_healthy
+      tei:
+        condition: service_healthy
+      webhook:
+        condition: service_healthy
+
+  weather-agent:
+    image: node:20-alpine
+    restart: unless-stopped
+    working_dir: /app
+    command: ["node", "server.mjs"]
+    environment:
+      PORT: "8080"
+      AGENT_SLUG: weather
+      AGENT_NAME: Weather Agent
+      AGENT_DESCRIPTION: Answers questions about the weather forecast in a city, and watches the forecast to send rain alerts
+      SKILL_NAME: Weather forecast
+      SKILL_DESCRIPTION: Daily weather forecast for a city on a date, or a rain alert for a trip
+      SKILL_TAGS: weather,forecast,rain,travel
+      SKILL_EXAMPLES: What is the weather in Paris on Saturday?|Alert me if it rains in Lisbon on Friday
+      WEATHER_API: http://weather-api:4010
+    volumes:
+      - ./agents:/app:ro
+    healthcheck:
+      interval: 5s
+      timeout: 3s
+      retries: 15
+      start_period: 5s
+      start_interval: 250ms
+      test: ["CMD", "nc", "-z", "127.0.0.1", "8080"]
+
+  flights-agent:
+    image: node:20-alpine
+    restart: unless-stopped
+    working_dir: /app
+    command: ["node", "server.mjs"]
+    environment:
+      PORT: "8080"
+      AGENT_SLUG: flights
+      AGENT_NAME: Flight Agent
+      AGENT_DESCRIPTION: Suggests flights between cities and books them
+      SKILL_NAME: Flight booking
+      SKILL_DESCRIPTION: Book a seat on a flight between two cities and list your bookings
+      SKILL_TAGS: travel,airline,flights,booking
+      SKILL_EXAMPLES: Book a flight from London to Paris on Friday for Ada Lovelace|Which bookings do I have?
+    volumes:
+      - ./agents:/app:ro
+    healthcheck:
+      interval: 5s
+      timeout: 3s
+      retries: 15
+      start_period: 5s
+      start_interval: 250ms
+      test: ["CMD", "nc", "-z", "127.0.0.1", "8080"]
+
+  weather-api:
+    image: node:20-alpine
+    restart: unless-stopped
+    working_dir: /app
+    command: ["node", "server.mjs"]
+    environment:
+      PORT: "4010"
+    volumes:
+      - ./weather-api:/app:ro
+    healthcheck:
+      interval: 5s
+      timeout: 3s
+      retries: 15
+      start_period: 5s
+      start_interval: 250ms
+      test: ["CMD", "nc", "-z", "127.0.0.1", "4010"]
+
+  hotels-api:
+    image: node:20-alpine
+    restart: unless-stopped
+    working_dir: /app
+    command: ["node", "server.mjs"]
+    environment:
+      PORT: "4020"
+    volumes:
+      - ./hotels-api:/app:ro
+    healthcheck:
+      interval: 5s
+      timeout: 3s
+      retries: 15
+      start_period: 5s
+      start_interval: 250ms
+      test: ["CMD", "nc", "-z", "127.0.0.1", "4020"]
+
+  webhook:
+    image: node:20-alpine
+    restart: unless-stopped
+    working_dir: /app
+    command: ["node", "server.mjs"]
+    environment:
+      PORT: "9000"
+    ports:
+      - 9000:9000
+    volumes:
+      - ./webhook:/app:ro
+    healthcheck:
+      interval: 5s
+      timeout: 3s
+      retries: 15
+      start_period: 5s
+      start_interval: 250ms
+      test: ["CMD", "nc", "-z", "127.0.0.1", "9000"]
+
+  tei:
+    image: ghcr.io/huggingface/text-embeddings-inference:${TEI_VERSION:-cpu-1.9}
+    restart: unless-stopped
+    hostname: tei
+    command:
+      - --model-id=sentence-transformers/all-MiniLM-L6-v2
+    volumes:
+      - tei-cache:/data
+    healthcheck:
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 180s
+      start_interval: 500ms
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:80/health"]
+
+  gradio:
+    build: ./client
+    restart: unless-stopped
+    ports:
+      - 7860:7860
+    environment:
+      A2A_URL: http://zilla:7118/a2a
+      AGUI_URL: http://zilla:7117/agents
+      WEBHOOK_URL: http://webhook:9000
+      PUBLIC_A2A_URL: http://localhost:7118/a2a
+      PUBLIC_AGUI_URL: http://localhost:7117/agents
+    volumes:
+      - ./private.pem:/private.pem:ro
+    depends_on:
+      zilla:
+        condition: service_healthy
+
+  a2a-client:
+    build: ./client
+    deploy:
+      replicas: 0
+    environment:
+      A2A_URL: http://zilla:7118/a2a
+      AGUI_URL: http://zilla:7117/agents
+      WEBHOOK_URL: http://webhook:9000
+    volumes:
+      - ./private.pem:/private.pem:ro
+    entrypoint: ["python", "cli.py"]
+
+  prometheus:
+    image: prom/prometheus:v3.15.0
+    restart: unless-stopped
+    ports:
+      - 9090:9090
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    depends_on:
+      zilla:
+        condition: service_healthy
+
+  grafana:
+    image: grafana/grafana:13.2.3
+    restart: unless-stopped
+    ports:
+      - 3000:3000
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/a2a-gateway.json
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+    healthcheck:
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 30s
+      start_interval: 500ms
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:3000/api/health"]
+    depends_on:
+      - prometheus
+
+volumes:
+  tei-cache:
+
+networks:
+  default:
+    driver: bridge

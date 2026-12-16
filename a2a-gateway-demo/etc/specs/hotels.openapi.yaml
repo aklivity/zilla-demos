@@ -1,0 +1,85 @@
+openapi: 3.1.0
+info:
+  title: Hotels Agent
+  description: Finds hotels in a city and books rooms
+  version: 1.0.0
+servers:
+  - url: https://api.hotels.example.com
+paths:
+  /hotels:
+    get:
+      operationId: search_hotels
+      summary: Search hotels
+      description: Find available hotels in a city
+      parameters:
+        - name: city
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id:
+                      type: string
+                    name:
+                      type: string
+                    city:
+                      type: string
+                    stars:
+                      type: integer
+                    price_eur:
+                      type: integer
+  /bookings:
+    post:
+      operationId: book_hotel
+      summary: Book a hotel
+      description: Book a room at a hotel for a stay
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - hotel_id
+                - check_in
+                - check_out
+              properties:
+                hotel_id:
+                  type: string
+                check_in:
+                  type: string
+                check_out:
+                  type: string
+                guests:
+                  type: integer
+      responses:
+        "201":
+          description: created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  booking_id:
+                    type: string
+                  hotel_id:
+                    type: string
+                  hotel:
+                    type: string
+                  check_in:
+                    type: string
+                  check_out:
+                    type: string
+                  guests:
+                    type: integer
+                  status:
+                    type: string
