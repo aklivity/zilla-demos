@@ -1,0 +1,834 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pet adoption: Zilla Plus multi-agent demo</title>
+<style>
+  :root {
+    --bg: #edf1f0; --panel: #ffffff; --ink: #1a2328; --muted: #5b6870; --line: #d9e0de;
+    --accent: #1f7a5c; --accent-soft: #e2efe9; --warn: #8a5410; --warn-soft: #fbf0df; --bad: #b33a3a; --bad-soft: #f8e5e5;
+    --a2a: #2e9e78; --kafka: #d9961f; --mcp: #3b7dd8; --llm: #9a6ad6; --key: #7d8b93; --deny: #e05252;
+    --slab: #1c2a30; --slab-cell: #24363d; --slab-ink: #e8eeec; --slab-muted: #9fb3b0;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--ink); }
+  header { display: flex; align-items: center; gap: 16px; padding: 14px 24px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  header h1 { font-size: 17px; margin: 0; font-weight: 600; }
+  header .who { margin-left: auto; color: var(--muted); font-size: 13px; text-align: right; }
+  header .who code { background: var(--accent-soft); color: var(--accent); padding: 1px 6px; border-radius: 4px; }
+  a.button, button { font: inherit; border: 1px solid var(--accent); background: var(--accent); color: #fff; padding: 7px 14px;
+    border-radius: 6px; cursor: pointer; text-decoration: none; display: inline-block; }
+  button.secondary, a.secondary { background: var(--panel); color: var(--accent); }
+  button:disabled { opacity: .5; cursor: default; }
+  :focus-visible { outline: 2px solid var(--mcp); outline-offset: 2px; }
+  main { display: grid; grid-template-columns: minmax(320px, 400px) minmax(0, 1fr); gap: 20px; padding: 20px 24px; max-width: 1480px; margin: 0 auto; }
+  .column { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; }
+  h2 { font-size: 15px; margin: 0 0 12px; font-weight: 600; }
+  #chat { display: flex; flex-direction: column; min-height: 60vh; }
+  #log { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding-bottom: 12px; max-height: 64vh; }
+  .msg { max-width: 92%; padding: 10px 14px; border-radius: 10px; white-space: pre-wrap; }
+  .user { align-self: flex-end; background: var(--accent); color: #fff; }
+  .agent { align-self: flex-start; background: #eef2f1; }
+  .step { align-self: flex-start; color: var(--muted); font-size: 13px; padding: 0 4px; }
+  .consent { align-self: stretch; background: var(--warn-soft); border: 1px solid #ecd3ad; border-radius: 10px; padding: 12px 14px; }
+  .consent p { margin: 0 0 10px; }
+  .consent .actions { display: flex; gap: 8px; }
+  .error { align-self: flex-start; background: var(--bad-soft); color: var(--bad); }
+  .meta { font-size: 12px; color: var(--muted); margin-top: 6px; white-space: normal; }
+  form { display: flex; gap: 8px; border-top: 1px solid var(--line); padding-top: 12px; }
+  textarea { flex: 1; font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; resize: vertical; min-height: 44px; }
+  .signin { text-align: center; padding: 60px 20px; grid-column: 1 / -1; }
+  .signin p { color: var(--muted); }
+  dl { margin: 0; font-size: 13px; display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; }
+  dt { color: var(--muted); }
+  dd { margin: 0; word-break: break-word; }
+
+  .flow-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 16px; margin-bottom: 10px; }
+  .flow-head h2 { margin: 0; }
+  .direct { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-left: auto; font-size: 13px; color: var(--muted); }
+  .direct button { padding: 3px 10px; font-size: 13px; }
+  .direct button.private { border-style: dashed; }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; color: var(--muted); margin: 0 0 8px; padding: 0; list-style: none; }
+  .legend li { display: flex; align-items: center; gap: 6px; }
+  .legend i { width: 18px; height: 3px; border-radius: 2px; display: inline-block; }
+  #map { width: 100%; height: auto; display: block; }
+  #map text { font-family: inherit; }
+  .node rect { fill: #fff; stroke: #c9d2cf; stroke-width: 1.5; transition: stroke .2s, stroke-width .2s; }
+  .node.private rect { stroke-dasharray: 5 4; }
+  .node .name { font-size: 14px; font-weight: 600; fill: var(--ink); }
+  .node .sub { font-size: 11px; fill: var(--muted); }
+  .node.active rect { stroke-width: 3; }
+  .pill rect { fill: #fff; stroke: #c9d2cf; }
+  .pill text { font-size: 12px; fill: var(--ink); }
+  .group-label { font-size: 12px; fill: var(--muted); }
+  .gate rect { fill: var(--slab-cell); transition: fill .2s; }
+  .gate.flash rect { fill: #5a2b2e; }
+  .gate .name { font-size: 13px; font-weight: 600; fill: var(--slab-ink); }
+  .gate .port { font-size: 12px; fill: var(--slab-muted); font-variant-numeric: tabular-nums; }
+  .gate .note { font-size: 11px; fill: var(--slab-muted); }
+  .static { fill: none; stroke-width: 1.5; opacity: .5; }
+  .wire { fill: none; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; transition: opacity .6s; }
+  .wire.trail { opacity: .22; }
+  .packet { stroke: #fff; stroke-width: 1.5; }
+  .block-mark { stroke: var(--deny); stroke-width: 3.5; stroke-linecap: round; }
+
+  #trace { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; max-height: 46vh; overflow-y: auto; }
+  #trace:empty::before { content: "Send a message or call an agent directly. Each call through Zilla shows up here and on the map."; color: var(--muted); font-size: 13px; }
+  .row { display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; gap: 2px 12px; width: 100%; text-align: left; font: inherit; color: inherit;
+    background: none; border: 0; border-left: 3px solid var(--kind); border-radius: 0 6px 6px 0; padding: 6px 10px; cursor: pointer; }
+  .row:hover { background: #f3f6f5; }
+  .row .at { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; padding-top: 2px; }
+  .row .route { font-weight: 600; font-size: 14px; }
+  .row .via { font-weight: 500; font-size: 12px; color: var(--kind); margin-left: 8px; }
+  .row .skill { font-size: 12px; color: var(--muted); margin-left: 8px; }
+  .row .result { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--muted); padding-top: 2px; text-align: right; white-space: nowrap; }
+  .row .detail { grid-column: 2 / 4; font-size: 13px; color: var(--muted); }
+  .row .reply { grid-column: 2 / 4; font-size: 13px; color: var(--ink); }
+  .row.blocked { --kind: var(--deny) !important; background: #fbf1f1; }
+  .row.blocked .result { color: var(--bad); font-weight: 600; }
+  .row.failed .result { color: var(--bad); }
+  .row.pending .result::after { content: "in flight"; }
+  .children { list-style: none; margin: 0 0 2px 62px; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+  .children .row { grid-template-columns: minmax(0, 1fr) auto; }
+  .children .row .detail { grid-column: 1 / 3; }
+
+  @media (max-width: 1100px) { main { grid-template-columns: 1fr; } #log { max-height: none; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Pet adoption with Zilla Plus</h1>
+  <div class="who" id="who"></div>
+</header>
+<main id="app"></main>
+
+<template id="signed-out">
+  <section class="signin">
+    <h2>Find a dog with the adoption coordinator</h2>
+    <p>Sign in as Ada (username <code>ada</code>, password <code>ada-secret</code>). Zilla checks your Keycloak token on every call.</p>
+    <a class="button" href="/login">Sign in with Keycloak</a>
+  </section>
+</template>
+
+<template id="signed-in">
+  <div class="column">
+    <section id="chat">
+      <h2>Adoption coordinator</h2>
+      <div id="log"></div>
+      <form id="ask">
+        <textarea id="text" rows="2">I'd like to adopt a calm dog that's good with kids. I live in a flat.</textarea>
+        <button type="submit" id="send">Send</button>
+      </form>
+    </section>
+    <section>
+      <h2>Your token</h2>
+      <dl id="token"></dl>
+    </section>
+  </div>
+  <div class="column">
+    <section>
+      <div class="flow-head">
+        <h2>What Zilla does</h2>
+        <div class="direct">Call directly:
+          <button class="secondary" data-agent="happy-paws">Happy Paws</button>
+          <button class="secondary" data-agent="northside">Northside</button>
+          <button class="secondary private" data-agent="city-vets">City Vets</button>
+          <button class="secondary private" data-agent="tenancy">Tenancy</button>
+        </div>
+      </div>
+      <ul class="legend">
+        <li><i style="background: var(--a2a)"></i>A2A</li>
+        <li><i style="background: var(--kafka)"></i>Kafka, encrypted</li>
+        <li><i style="background: var(--mcp)"></i>MCP</li>
+        <li><i style="background: var(--llm)"></i>LLM</li>
+        <li><i style="background: var(--deny)"></i>Blocked by Zilla</li>
+        <li>Dashed outline: private agent</li>
+      </ul>
+      <svg id="map" viewBox="0 0 1000 530" role="img" aria-label="Map of the calls Zilla handles"></svg>
+      <ol id="trace" aria-live="polite"></ol>
+    </section>
+  </div>
+</template>
+
+<script>
+const $ = id => document.getElementById(id);
+const STORE = "pet-adoption-chat";
+const TRACE = "pet-adoption-trace";
+let me;
+let entries = JSON.parse(sessionStorage.getItem(STORE) ?? "[]");
+let trace = JSON.parse(sessionStorage.getItem(TRACE) ?? "{\"start\":0,\"rows\":[]}");
+
+const save = () => sessionStorage.setItem(STORE, JSON.stringify(entries));
+const saveTrace = () => sessionStorage.setItem(TRACE, JSON.stringify(trace));
+const textOf = message => (message?.parts ?? []).map(p => p.text ?? "").join("");
+const dataOf = message => Object.assign({}, ...(message?.parts ?? []).filter(p => p.data).map(p => p.data));
+
+const NAMES = { ada: "Ada", coordinator: "Coordinator", "happy-paws": "Happy Paws", northside: "Northside", "city-vets": "City Vets",
+  tenancy: "Tenancy" };
+const PUBLIC = new Set(["coordinator", "happy-paws", "northside"]);
+const COLOR = { a2a: "var(--a2a)", kafka: "var(--kafka)", mcp: "var(--mcp)", llm: "var(--llm)", consent: "var(--key)", deny: "var(--deny)" };
+const PROVIDERS = { openai: "OpenAI", anthropic: "Anthropic", gemini: "Gemini" };
+const provider = model => /^claude/.test(model) ? "anthropic" : /^gemini/.test(model) ? "gemini" : "openai";
+const api = tool => tool.split("__")[0];
+const operation = tool => tool.split("__")[1] ?? tool;
+
+const TOP = { ada: 80, coordinator: 250, "happy-paws": 420, northside: 560, "city-vets": 700, tenancy: 840 };
+const GATE = {
+  public: { x: 190, out: 210, from: 50, to: 222, name: "Public A2A", port: ":7117", note: "checks Ada's token" },
+  internal: { x: 370, from: 230, to: 392, name: "Internal A2A", port: ":7118", note: "guards tenancy:verify" },
+  bridge: { x: 548, out: 572, from: 400, to: 582, name: "A2A over Kafka", port: "per partner", note: "exchanges the token" },
+  mcp: { x: 752, from: 590, to: 772, name: "MCP", port: ":7114", note: "tools from OpenAPI" },
+  llm: { x: 940, from: 780, to: 960, name: "LLM", port: ":7161", note: "routes by model" }
+};
+const PILLS = {
+  shelters: [672, 430], breeds: [754, 430], vets: [672, 478], tenancy: [754, 478],
+  openai: [858, 430], anthropic: [940, 430], gemini: [899, 478]
+};
+const NODE_Y = 30, NODE_H = 52, GATE_TOP = 196, LANE = 262, GATE_BOTTOM = 318, KAFKA_Y = 462;
+const P = (x, y) => `${x},${y}`;
+const anchor = slug => [TOP[slug], NODE_Y + NODE_H];
+const pillTop = key => [PILLS[key][0], PILLS[key][1] - 16];
+const svg = (tag, attrs = {}, parent) =>
+{
+  const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  Object.entries(attrs).forEach(([k, v]) => el.setAttribute(k, v));
+  parent?.append(el);
+  return el;
+};
+
+function into([fx, fy], x)
+{
+  const my = (fy + GATE_TOP) / 2;
+  return `M${P(fx, fy)} C${P(fx, my)} ${P(x, my)} ${P(x, GATE_TOP)}`;
+}
+
+function up(x, [tx, ty])
+{
+  const my = (ty + GATE_TOP) / 2;
+  return ` L${P(x, GATE_TOP)} C${P(x, my)} ${P(tx, my)} ${P(tx, ty)}`;
+}
+
+function down(x, [tx, ty])
+{
+  const my = (GATE_BOTTOM + ty) / 2;
+  return ` L${P(x, GATE_BOTTOM)} C${P(x, my)} ${P(tx, my)} ${P(tx, ty)}`;
+}
+
+function route(row)
+{
+  if (row.kind === "consent")
+  {
+    return { approach: [{ c: COLOR.consent, d: `M${P(25, 56)} H12 V${KAFKA_Y} H70` }], rest: [] };
+  }
+  if (row.kind === "mcp" || row.kind === "llm")
+  {
+    const gate = GATE[row.kind];
+    const x = gate.x;
+    const target = row.kind === "mcp" ? api(row.to) : provider(row.model ?? row.to);
+    return { approach: [{ c: COLOR[row.kind], d: into(anchor(row.from), x) }],
+      rest: [{ c: COLOR[row.kind], d: `M${P(x, GATE_TOP)}` + down(x, pillTop(target)) }] };
+  }
+  const gate = row.from === "ada" ? GATE.public : GATE.internal;
+  const x = gate.x;
+  const approach = [{ c: COLOR.a2a, d: into(anchor(row.from), x) }];
+  if (row.to === "coordinator")
+  {
+    return { approach, gate, rest: [{ c: COLOR.a2a,
+      d: `M${P(x, GATE_TOP)} L${P(x, LANE)} A10,10 0 0 0 ${P(gate.out, LANE)}` + up(gate.out, anchor(row.to)) }] };
+  }
+  const { x: b1, out: b2 } = GATE.bridge;
+  return { approach, gate, rest: [
+    { c: COLOR.a2a, d: `M${P(x, GATE_TOP)} L${P(x, LANE)} L${P(b1, LANE)}` },
+    { c: COLOR.kafka, d: `M${P(b1, LANE)} L${P(b1, KAFKA_Y)} A12,12 0 0 0 ${P(b2, KAFKA_Y)} L${P(b2, LANE)}` },
+    { c: COLOR.a2a, d: `M${P(b2, LANE)}` + up(b2, anchor(row.to)) }
+  ] };
+}
+
+function node(parent, x, y, w, name, sub, cls = "")
+{
+  const g = svg("g", { class: `node ${cls}`, transform: `translate(${x - w / 2},${y})` }, parent);
+  svg("rect", { width: w, height: NODE_H, rx: 10 }, g);
+  svg("text", { class: "name", x: w / 2, y: 22, "text-anchor": "middle" }, g).textContent = name;
+  svg("text", { class: "sub", x: w / 2, y: 40, "text-anchor": "middle" }, g).textContent = sub;
+  return g;
+}
+
+function drawMap()
+{
+  const map = $("map");
+  map.replaceChildren();
+  svg("path", { class: "static", d: `M${P(25, 56)} H12 V${KAFKA_Y} H70`, stroke: "var(--key)", "stroke-dasharray": "4 5" }, map);
+  svg("path", { class: "static", d: `M${P(470, GATE_BOTTOM)} C${P(470, 400)} ${P(260, KAFKA_Y)} ${P(210, KAFKA_Y)}`,
+    stroke: "var(--key)", "stroke-dasharray": "4 5" }, map);
+  svg("text", { class: "group-label", x: 330, y: 424, "text-anchor": "middle" }, map).textContent = "token exchange";
+  [GATE.bridge.x, GATE.bridge.out].forEach(x => svg("path", { class: "static", d: `M${P(x, GATE_BOTTOM)} V${KAFKA_Y - 26}`, stroke: "var(--kafka)" }, map));
+
+  svg("rect", { x: 40, y: 150, width: 920, height: 178, rx: 16, fill: "var(--slab)" }, map);
+  svg("text", { x: 58, y: 178, "font-size": 14, "font-weight": 700, fill: "var(--slab-ink)" }, map).textContent = "Zilla Plus";
+  for (const [key, gate] of Object.entries(GATE))
+  {
+    const g = svg("g", { class: "gate", id: `gate-${key}` }, map);
+    svg("rect", { x: gate.from, y: GATE_TOP, width: gate.to - gate.from, height: GATE_BOTTOM - GATE_TOP, rx: 8 }, g);
+    svg("text", { class: "name", x: gate.from + 12, y: GATE_TOP + 22 }, g).textContent = gate.name;
+    svg("text", { class: "port", x: gate.from + 12, y: GATE_TOP + 40 }, g).textContent = gate.port;
+    svg("text", { class: "note", x: gate.from + 12, y: GATE_BOTTOM - 12 }, g).textContent = gate.note;
+  }
+
+  const wires = svg("g", { id: "wires" }, map);
+  wires.dataset.layer = "wires";
+
+  node(map, TOP.ada, NODE_Y, 110, "Ada", "chat UI").id = "node-ada";
+  for (const slug of ["coordinator", "happy-paws", "northside", "city-vets", "tenancy"])
+  {
+    node(map, TOP[slug], NODE_Y, 124, NAMES[slug], PUBLIC.has(slug) ? "public agent" : "private agent",
+      PUBLIC.has(slug) ? "" : "private").id = `node-${slug}`;
+  }
+  node(map, 140, KAFKA_Y - 26, 140, "Keycloak", "tokens and consent").id = "node-keycloak";
+  node(map, (GATE.bridge.x + GATE.bridge.out) / 2, KAFKA_Y - 26, 120, "Kafka", "values encrypted").id = "node-kafka";
+  svg("text", { class: "group-label", x: 713, y: 400, "text-anchor": "middle" }, map).textContent = "REST APIs";
+  svg("text", { class: "group-label", x: 899, y: 400, "text-anchor": "middle" }, map).textContent = "LLM providers";
+  for (const [key, [x, y]] of Object.entries(PILLS))
+  {
+    const g = svg("g", { class: "pill", id: `pill-${key}`, transform: `translate(${x - 38},${y - 16})` }, map);
+    svg("rect", { width: 76, height: 32, rx: 16 }, g);
+    svg("text", { x: 38, y: 20, "text-anchor": "middle" }, g).textContent = PROVIDERS[key] ?? key;
+  }
+  svg("g", { id: "packets" }, map);
+}
+
+const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const SPEED = 0.75;
+
+function wire(seg)
+{
+  const wires = $("wires");
+  let el = [...wires.children].find(w => w.getAttribute("d") === seg.d);
+  if (!el)
+  {
+    el = svg("path", { class: "wire", d: seg.d, stroke: seg.c }, wires);
+  }
+  el.classList.remove("trail");
+  clearTimeout(el.fade);
+  el.fade = setTimeout(() => el.classList.add("trail"), 1600);
+  return el;
+}
+
+function travel(segs, backward = false)
+{
+  const els = segs.map(wire);
+  if (reduceMotion || !els.length)
+  {
+    return Promise.resolve();
+  }
+  const order = backward ? [...els].reverse() : els;
+  const dot = svg("circle", { class: "packet", r: 6 }, $("packets"));
+  return new Promise(resolve =>
+  {
+    let i = 0;
+    const step = () =>
+    {
+      if (i >= order.length)
+      {
+        dot.remove();
+        resolve();
+        return;
+      }
+      const el = order[i];
+      const len = el.getTotalLength();
+      const ms = Math.max(120, len / SPEED);
+      const t0 = performance.now();
+      dot.setAttribute("fill", el.getAttribute("stroke"));
+      const frame = now =>
+      {
+        const t = Math.min(1, (now - t0) / ms);
+        const at = el.getPointAtLength(backward ? len * (1 - t) : len * t);
+        dot.setAttribute("cx", at.x);
+        dot.setAttribute("cy", at.y);
+        if (t < 1)
+        {
+          requestAnimationFrame(frame);
+        }
+        else
+        {
+          i++;
+          step();
+        }
+      };
+      requestAnimationFrame(frame);
+    };
+    step();
+  });
+}
+
+function activate(id, color, on)
+{
+  const el = $(id)?.querySelector("rect");
+  if (!el) return;
+  $(id).classList.toggle("active", on);
+  el.style.stroke = on ? color : "";
+}
+
+function blockAt(gate)
+{
+  const x = gate.x;
+  const g = svg("g", {}, $("packets"));
+  svg("line", { class: "block-mark", x1: x - 8, y1: LANE - 8, x2: x + 8, y2: LANE + 8 }, g);
+  svg("line", { class: "block-mark", x1: x + 8, y1: LANE - 8, x2: x - 8, y2: LANE + 8 }, g);
+  const cell = $(`gate-${Object.keys(GATE).find(k => GATE[k] === gate)}`);
+  cell.classList.add("flash");
+  setTimeout(() => { g.remove(); cell.classList.remove("flash"); }, 2400);
+}
+
+function endpoint(row)
+{
+  if (row.kind === "mcp") return `pill-${api(row.to)}`;
+  if (row.kind === "llm") return `pill-${provider(row.model ?? row.to)}`;
+  if (row.kind === "consent") return "node-keycloak";
+  return `node-${row.to}`;
+}
+
+const chains = new Map();
+function queue(id, fn)
+{
+  const next = (chains.get(id) ?? Promise.resolve()).then(fn).catch(error => console.error(error));
+  chains.set(id, next);
+  return next;
+}
+
+async function goOut(row)
+{
+  const r = route(row);
+  activate(`node-${row.from}`, COLOR[row.kind] ?? COLOR.a2a, true);
+  await travel(r.approach);
+}
+
+async function finish(row)
+{
+  const r = route(row);
+  const color = COLOR[row.kind] ?? COLOR.a2a;
+  if (row.state === "blocked" && r.gate)
+  {
+    wire({ c: COLOR.deny, d: `M${P(r.gate.x, GATE_TOP)} L${P(r.gate.x, LANE - 10)}` });
+    blockAt(r.gate);
+    await travel(r.approach, true);
+    activate(`node-${row.from}`, color, false);
+    return;
+  }
+  await travel(r.rest);
+  activate(endpoint(row), color, true);
+  for (const child of row.children ?? [])
+  {
+    await goOut(child);
+    await travel(route(child).rest);
+    await travel([...route(child).approach, ...route(child).rest], true);
+    activate(`node-${child.from}`, COLOR[child.kind], false);
+  }
+  await travel([...r.approach, ...r.rest], true);
+  activate(endpoint(row), color, false);
+  activate(`node-${row.from}`, color, false);
+}
+
+function replay(row)
+{
+  queue(`replay-${row.id}`, async () => { await goOut(row); await finish(row); });
+}
+
+function describe(row)
+{
+  if (row.kind === "consent")
+  {
+    return row.state === "ok" ? "Ada approved tenancy:verify in Keycloak. Ada's new token carries the scope."
+      : "Ada declined in Keycloak. The token still has no tenancy:verify scope.";
+  }
+  if (row.kind === "mcp")
+  {
+    const whose = row.from === "coordinator" ? "Ada's token from the coordinator" : `the token exchanged for ${NAMES[row.from]}`;
+    return row.state === "ok" ? `Zilla checked ${whose} and called ${operation(row.to)} on the ${api(row.to)} API.`
+      : `The ${operation(row.to)} tool call failed${row.status ? ` with ${row.status}` : ""}.`;
+  }
+  if (row.kind === "llm")
+  {
+    if (row.state !== "ok") return "The model call failed, so the agent replied with its plain summary.";
+    const served = row.model && row.model !== row.to ? `, served by ${row.model}` : "";
+    return `Zilla routed ${row.to} to ${PROVIDERS[provider(row.to)]}${served}${row.tokens ? `, ${row.tokens} tokens` : ""}.`;
+  }
+  const who = row.from === "ada" ? "Ada's token" : "Ada's token from the coordinator";
+  if (row.state === "pending") return "";
+  if (row.state === "blocked")
+  {
+    return row.status === 404 ? `Zilla has no public route to ${NAMES[row.to]}. It's a private agent.`
+      : "Zilla refused the call: the token has no tenancy:verify scope. The coordinator asks Ada for consent.";
+  }
+  if (row.state === "failed") return row.error ?? "The call failed.";
+  if (row.to === "coordinator") return `Zilla checked ${who} and passed the request to the coordinator.`;
+  const scope = (row.scope ?? "").includes("tenancy:verify") ? " and scope tenancy:verify" : "";
+  return `Zilla checked ${who}, exchanged it for one with audience ${row.audience ?? row.to}${scope}, ` +
+    `and carried the request through Kafka, encrypted, on ${row.to}-requests.`;
+}
+
+function via(row)
+{
+  if (row.kind === "consent") return "Keycloak";
+  if (row.kind !== "a2a") return row.kind.toUpperCase();
+  return row.to === "coordinator" || row.state === "blocked" ? "A2A" : "A2A over Kafka";
+}
+
+function target(row)
+{
+  if (row.kind === "mcp") return `${api(row.to)} API`;
+  if (row.kind === "llm") return PROVIDERS[provider(row.to)];
+  if (row.kind === "consent") return "Keycloak";
+  return NAMES[row.to] ?? row.to;
+}
+
+function result(row)
+{
+  if (row.state === "pending") return "";
+  if (row.kind === "consent") return row.state === "ok" ? "approved" : "declined";
+  if (row.state === "blocked") return `${row.status} blocked`;
+  if (row.state === "failed") return "failed";
+  return row.ms != null ? `${row.ms} ms` : "done";
+}
+
+function rowElement(row, nested)
+{
+  const li = document.createElement("li");
+  const b = document.createElement("button");
+  b.className = `row ${row.state}`;
+  b.style.setProperty("--kind", COLOR[row.kind] ?? COLOR.a2a);
+  b.title = "Replay on the map";
+  const cells = [];
+  if (!nested)
+  {
+    const at = document.createElement("span");
+    at.className = "at";
+    at.textContent = `+${(row.at / 1000).toFixed(1)}s`;
+    cells.push(at);
+  }
+  const head = document.createElement("span");
+  const r = document.createElement("span");
+  r.className = "route";
+  r.textContent = `${NAMES[row.from] ?? row.from} → ${target(row)}`;
+  const v = document.createElement("span");
+  v.className = "via";
+  v.textContent = via(row);
+  head.append(r, v);
+  if (row.skill)
+  {
+    const k = document.createElement("span");
+    k.className = "skill";
+    k.textContent = row.skill;
+    head.append(k);
+  }
+  const res = document.createElement("span");
+  res.className = "result";
+  res.textContent = result(row);
+  cells.push(head, res);
+  const text = describe(row);
+  if (text)
+  {
+    const d = document.createElement("span");
+    d.className = "detail";
+    d.textContent = text;
+    cells.push(d);
+  }
+  if (row.reply)
+  {
+    const d = document.createElement("span");
+    d.className = "reply";
+    d.textContent = row.reply;
+    cells.push(d);
+  }
+  b.append(...cells);
+  b.onclick = () => replay(row);
+  li.append(b);
+  if (row.children?.length)
+  {
+    const ol = document.createElement("ol");
+    ol.className = "children";
+    row.children.forEach(child => ol.append(rowElement(child, true)));
+    li.append(ol);
+  }
+  return li;
+}
+
+function renderTrace()
+{
+  const list = $("trace");
+  if (!list) return;
+  list.replaceChildren(...trace.rows.map(row => rowElement(row, false)));
+  list.scrollTop = list.scrollHeight;
+}
+
+function newRun()
+{
+  trace = { start: Date.now(), rows: [] };
+  saveTrace();
+  renderTrace();
+  $("wires")?.replaceChildren();
+}
+
+function addRow(row)
+{
+  if (!trace.start) trace.start = Date.now();
+  row.at = Date.now() - trace.start;
+  trace.rows.push(row);
+  saveTrace();
+  renderTrace();
+  return row;
+}
+
+function settle(row, fields)
+{
+  Object.assign(row, fields);
+  saveTrace();
+  renderTrace();
+}
+
+const childRow = (from, h) => ({ id: h.id, kind: h.kind, from, to: h.to, state: h.ok ? "ok" : "failed", ms: h.ms, model: h.model,
+  tokens: h.tokens, status: h.status });
+
+const live = new Map();
+function onHop(h)
+{
+  if (h.phase === "start")
+  {
+    const row = addRow({ id: h.id, kind: h.kind, from: h.from, to: h.to, skill: h.skill, state: "pending" });
+    live.set(h.id, row);
+    queue(h.id, () => goOut(row));
+    return;
+  }
+  const row = live.get(h.id);
+  if (!row) return;
+  settle(row, {
+    state: h.ok ? "ok" : h.status === 403 ? "blocked" : "failed",
+    ms: h.ms, status: h.status, audience: h.audience, scope: h.scope, model: h.model, tokens: h.tokens, error: h.error,
+    children: (h.trace ?? []).map(t => childRow(h.to, t))
+  });
+  queue(h.id, () => finish(row));
+}
+
+function render(entry)
+{
+  const log = $("log");
+  const el = document.createElement("div");
+  if (entry.kind === "consent")
+  {
+    el.className = "consent";
+    el.innerHTML = `<p></p><div class="actions"></div>`;
+    el.querySelector("p").textContent = entry.text;
+    if (!entry.answered)
+    {
+      const allow = document.createElement("a");
+      allow.className = "button";
+      allow.textContent = "Allow tenancy check";
+      allow.href = `/login?consent=tenancy&taskId=${encodeURIComponent(entry.taskId)}&contextId=${encodeURIComponent(entry.contextId)}`;
+      allow.onclick = () => { entry.answered = true; save(); };
+      const decline = document.createElement("button");
+      decline.className = "secondary";
+      decline.textContent = "Decline";
+      decline.onclick = () => { entry.answered = true; save(); el.querySelector(".actions").remove();
+        ask("I decline the tenancy check", { taskId: entry.taskId, contextId: entry.contextId, data: { consent: "declined" } }); };
+      el.querySelector(".actions").append(allow, decline);
+    }
+    else
+    {
+      el.querySelector(".actions").remove();
+    }
+  }
+  else
+  {
+    el.className = entry.kind === "step" ? "step" : `msg ${entry.kind}`;
+    el.textContent = entry.text;
+    if (entry.meta)
+    {
+      const meta = document.createElement("div");
+      meta.className = "meta";
+      meta.textContent = entry.meta;
+      el.append(meta);
+    }
+  }
+  log.append(el);
+  log.scrollTop = log.scrollHeight;
+}
+
+function add(entry)
+{
+  entries.push(entry);
+  save();
+  render(entry);
+}
+
+async function stream(agent, text, extra, onEvent)
+{
+  const response = await fetch("/api/send", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ agent, text, ...extra })
+  });
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  for (;;)
+  {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let at;
+    while ((at = buffer.indexOf("\n\n")) >= 0)
+    {
+      const line = buffer.slice(0, at);
+      buffer = buffer.slice(at + 2);
+      if (line.startsWith("data:")) onEvent(JSON.parse(line.slice(5)));
+    }
+  }
+}
+
+async function ask(text, extra = {})
+{
+  $("send").disabled = true;
+  if (!extra.taskId)
+  {
+    newRun();
+  }
+  add({ kind: "user", text });
+  const entry = addRow({ id: `ada-${Date.now()}`, kind: "a2a", from: "ada", to: "coordinator", state: "pending" });
+  const started = Date.now();
+  queue(entry.id, () => goOut(entry));
+  let last = "";
+  let failed;
+  try
+  {
+    await stream("coordinator", text, extra, event =>
+    {
+      if (event.gateway)
+      {
+        failed = { status: event.gateway.status, error: `Zilla answered ${event.gateway.status}` };
+        add({ kind: "error", text: `Zilla answered ${event.gateway.status} for ${event.gateway.agent}`, meta: event.gateway.detail });
+        return;
+      }
+      if (event.error)
+      {
+        failed = { error: event.error.message };
+        add({ kind: "error", text: event.error.message });
+        return;
+      }
+      const status = event.statusUpdate?.status;
+      if (!status) return;
+      const hop = dataOf(status.message).hop;
+      if (hop)
+      {
+        onHop(hop);
+        return;
+      }
+      const note = textOf(status.message);
+      if (status.state === "TASK_STATE_WORKING" && note && note !== last)
+      {
+        last = note;
+        add({ kind: "step", text: note });
+      }
+      else if (status.state === "TASK_STATE_INPUT_REQUIRED")
+      {
+        const consent = dataOf(status.message).consent;
+        add(consent
+          ? { kind: "consent", text: note, taskId: event.statusUpdate.taskId, contextId: event.statusUpdate.contextId }
+          : { kind: "agent", text: note });
+      }
+      else if (status.state === "TASK_STATE_COMPLETED")
+      {
+        add({ kind: "agent", text: note });
+      }
+      else if (status.state === "TASK_STATE_FAILED")
+      {
+        add({ kind: "error", text: note || "The coordinator failed" });
+      }
+    });
+  }
+  finally
+  {
+    settle(entry, failed ? { state: failed.status === 404 ? "blocked" : "failed", ...failed } : { state: "ok", ms: Date.now() - started });
+    queue(entry.id, () => finish(entry));
+    $("send").disabled = false;
+  }
+}
+
+async function probe(agent)
+{
+  if (!trace.start) trace.start = Date.now();
+  const row = addRow({ id: `probe-${Date.now()}`, kind: "a2a", from: "ada", to: agent, state: "pending" });
+  const started = Date.now();
+  queue(row.id, () => goOut(row));
+  let fields = { state: "failed", error: "No answer" };
+  await stream(agent, "Show me dogs that are good with kids", { stream: false }, event =>
+  {
+    if (event.gateway)
+    {
+      fields = { state: event.gateway.status === 404 ? "blocked" : "failed", status: event.gateway.status,
+        error: `Zilla answered ${event.gateway.status || event.gateway.detail}` };
+    }
+    const status = event.statusUpdate?.status;
+    if (status?.state === "TASK_STATE_COMPLETED")
+    {
+      const data = dataOf(status.message);
+      fields = { state: "ok", status: 200, audience: data.tokenAudience, scope: data.tokenScope, reply: textOf(status.message),
+        children: (data.trace ?? []).map(t => childRow(agent, t)) };
+    }
+  });
+  settle(row, { ...fields, ms: Date.now() - started });
+  queue(row.id, () => finish(row));
+}
+
+async function boot()
+{
+  me = await (await fetch("/api/me")).json();
+  const params = new URLSearchParams(location.search);
+  $("app").replaceChildren($(me.signedIn ? "signed-in" : "signed-out").content.cloneNode(true));
+  if (!me.signedIn)
+  {
+    $("who").textContent = params.get("error") ?? "";
+    return;
+  }
+  $("who").innerHTML = `Signed in as <strong></strong>, scope <code></code>. <a href="/logout">Sign out</a> or <a href="/logout?reset">sign out and reset consent</a>`;
+  $("who").querySelectorAll("a").forEach(a => a.addEventListener("click", () =>
+  {
+    sessionStorage.removeItem(STORE);
+    sessionStorage.removeItem(TRACE);
+  }));
+  $("who").querySelector("strong").textContent = me.name;
+  $("who").querySelector("code").textContent = me.scope || "(none)";
+  const rows = { name: me.name, audience: [].concat(me.aud).join(", "), scope: me.scope || "(none)",
+    expires: new Date(me.exp * 1000).toLocaleTimeString() };
+  $("token").replaceChildren(...Object.entries(rows).flatMap(([k, v]) =>
+  {
+    const dt = document.createElement("dt"); dt.textContent = k;
+    const dd = document.createElement("dd"); dd.textContent = v;
+    return [dt, dd];
+  }));
+  drawMap();
+  entries.forEach(render);
+  renderTrace();
+  $("ask").onsubmit = event => { event.preventDefault(); const text = $("text").value.trim(); if (text) ask(text); };
+  document.querySelectorAll(".direct button").forEach(b => b.onclick = () => probe(b.dataset.agent));
+
+  const consent = params.get("consent");
+  if (consent && params.get("taskId"))
+  {
+    entries.filter(e => e.kind === "consent").forEach(e => e.answered = true);
+    save();
+    $("log").replaceChildren();
+    entries.forEach(render);
+    window.history.replaceState(null, "", "/");
+    const row = addRow({ id: `consent-${Date.now()}`, kind: "consent", from: "ada", to: "keycloak",
+      state: consent === "granted" ? "ok" : "declined" });
+    queue(row.id, () => travel(route(row).approach));
+    ask(consent === "granted" ? "I allow the tenancy check" : "I decline the tenancy check",
+      { taskId: params.get("taskId"), contextId: params.get("contextId"), data: { consent } });
+  }
+}
+
+boot();
+</script>
+</body>
+</html>

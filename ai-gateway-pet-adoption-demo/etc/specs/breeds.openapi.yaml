@@ -1,0 +1,37 @@
+openapi: 3.1.0
+info:
+  title: Breeds API
+  version: 1.0.0
+servers:
+  - url: http://breeds-api:4000
+paths:
+  /breeds/{breed}:
+    get:
+      operationId: get_breed
+      summary: Get a dog breed's traits
+      parameters:
+        - name: breed
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Breed traits
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  breed:
+                    type: string
+                  size:
+                    type: string
+                  energy:
+                    type: string
+                  temperament:
+                    type: string
+                  goodWithKids:
+                    type: boolean
+                  flatFriendly:
+                    type: boolean
