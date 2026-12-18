@@ -9,10 +9,20 @@ vaults:
         type: pkcs12
         password: generated
         entries:
-          adoption-key: adoption-key
+          kek: kek
+          payload-key: payload-key
 guards:
-  kafka_sasl:
-    type: inline
+  kafka_fetch:
+    type: jwt
+    options:
+      issuer: https://pet-adoption.example.com
+      audience: kafka-a2a-fetch
+      keys:
+        - kty: RSA
+          n: 8e0KGGK3aDAXedS_51w6y7tFAoIAJKqQ58o081T3jo2CQMOOheEjqx8tAIb46xqFChsz1hFgxp03iI2JFTiX6hS2cFGMJDI0yvQwHvPFOhprOrJm5lk32J8p822DFJxg7T_nMbhmFxtq-4EETO9_MKqJCuKqoZdKucEfXIqrTq3s4hT7aiOWLKx0AjRILkiHiRhYrlEOTQGxpUrjEruW181O0EMaJXrK-nZkupCeh6VZpRYW0GcEIgViRnsLRlpfrLp1N6W0X2GEhdbhW9LexnJMSZKlDkU259D2IRWNSUfPArJZVGfmbffcJhyH2T7VPSApPXtTlmwtO4lywV5DuQ
+          e: AQAB
+          alg: RS256
+          kid: fetch
   authn_jwt:
     type: jwt
     options:
@@ -30,24 +40,40 @@ guards:
       issuer: ${{env.KEYCLOAK_ISSUER}}
       audience: happy-paws
       keys: http://keycloak:8080/realms/pet-adoption/protocol/openid-connect/certs
+      encryption:
+        vault:
+          secrets:
+            - kek
   northside_jwt:
     type: jwt
     options:
       issuer: ${{env.KEYCLOAK_ISSUER}}
       audience: northside
       keys: http://keycloak:8080/realms/pet-adoption/protocol/openid-connect/certs
+      encryption:
+        vault:
+          secrets:
+            - kek
   city_vets_jwt:
     type: jwt
     options:
       issuer: ${{env.KEYCLOAK_ISSUER}}
       audience: city-vets
       keys: http://keycloak:8080/realms/pet-adoption/protocol/openid-connect/certs
+      encryption:
+        vault:
+          secrets:
+            - kek
   tenancy_jwt:
     type: jwt
     options:
       issuer: ${{env.KEYCLOAK_ISSUER}}
       audience: tenancy
       keys: http://keycloak:8080/realms/pet-adoption/protocol/openid-connect/certs
+      encryption:
+        vault:
+          secrets:
+            - kek
   happy_paws_exchange:
     type: oauth
     store: token_cache
@@ -59,6 +85,10 @@ guards:
       credentials:
         client-id: zilla-exchange
         client-secret: ${{env.ZILLA_EXCHANGE_SECRET}}
+      encryption:
+        vault:
+          secrets:
+            - kek
   northside_exchange:
     type: oauth
     store: token_cache
@@ -70,6 +100,10 @@ guards:
       credentials:
         client-id: zilla-exchange
         client-secret: ${{env.ZILLA_EXCHANGE_SECRET}}
+      encryption:
+        vault:
+          secrets:
+            - kek
   city_vets_exchange:
     type: oauth
     store: token_cache
@@ -81,6 +115,10 @@ guards:
       credentials:
         client-id: zilla-exchange
         client-secret: ${{env.ZILLA_EXCHANGE_SECRET}}
+      encryption:
+        vault:
+          secrets:
+            - kek
   tenancy_exchange:
     type: oauth
     store: token_cache
@@ -93,6 +131,10 @@ guards:
       credentials:
         client-id: zilla-exchange
         client-secret: ${{env.ZILLA_EXCHANGE_SECRET}}
+      encryption:
+        vault:
+          secrets:
+            - kek
   llm_key:
     type: inline
 stores:
@@ -326,6 +368,10 @@ bindings:
     entry: kafka_cache_client
     options:
       acks: leader_only
+      entry:
+        authorization:
+          kafka_fetch:
+            credentials: ${{env.KAFKA_FETCH_TOKEN}}
       authorization:
         happy_paws_jwt:
           credentials: "Bearer {credentials}"
@@ -350,6 +396,10 @@ bindings:
     entry: kafka_cache_client
     options:
       acks: leader_only
+      entry:
+        authorization:
+          kafka_fetch:
+            credentials: ${{env.KAFKA_FETCH_TOKEN}}
       authorization:
         northside_jwt:
           credentials: "Bearer {credentials}"
@@ -374,6 +424,10 @@ bindings:
     entry: kafka_cache_client
     options:
       acks: leader_only
+      entry:
+        authorization:
+          kafka_fetch:
+            credentials: ${{env.KAFKA_FETCH_TOKEN}}
       authorization:
         city_vets_jwt:
           credentials: "Bearer {credentials}"
@@ -398,6 +452,10 @@ bindings:
     entry: kafka_cache_client
     options:
       acks: leader_only
+      entry:
+        authorization:
+          kafka_fetch:
+            credentials: ${{env.KAFKA_FETCH_TOKEN}}
       authorization:
         tenancy_jwt:
           credentials: "Bearer {credentials}"
@@ -645,6 +703,108 @@ bindings:
   kafka_cache_client:
     type: kafka
     kind: cache_client
+    options:
+      topics:
+        - name: happy-paws-requests
+          value:
+            model: string
+            transforms:
+              guarded:
+                kafka_fetch:
+                  - a2a:fetch
+              encryption:
+                vault:
+                  secrets:
+                    - payload-key
+              disclosure:
+                action: redact
+        - name: northside-requests
+          value:
+            model: string
+            transforms:
+              guarded:
+                kafka_fetch:
+                  - a2a:fetch
+              encryption:
+                vault:
+                  secrets:
+                    - payload-key
+              disclosure:
+                action: redact
+        - name: city-vets-requests
+          value:
+            model: string
+            transforms:
+              guarded:
+                kafka_fetch:
+                  - a2a:fetch
+              encryption:
+                vault:
+                  secrets:
+                    - payload-key
+              disclosure:
+                action: redact
+        - name: tenancy-requests
+          value:
+            model: string
+            transforms:
+              guarded:
+                kafka_fetch:
+                  - a2a:fetch
+              encryption:
+                vault:
+                  secrets:
+                    - payload-key
+              disclosure:
+                action: redact
+        - name: happy-paws-replies
+          value:
+            model: string
+            transforms:
+              guarded:
+                authn_jwt: []
+              encryption:
+                vault:
+                  secrets:
+                    - payload-key
+              disclosure:
+                action: redact
+        - name: northside-replies
+          value:
+            model: string
+            transforms:
+              guarded:
+                authn_jwt: []
+              encryption:
+                vault:
+                  secrets:
+                    - payload-key
+              disclosure:
+                action: redact
+        - name: city-vets-replies
+          value:
+            model: string
+            transforms:
+              guarded:
+                authn_jwt: []
+              encryption:
+                vault:
+                  secrets:
+                    - payload-key
+              disclosure:
+                action: redact
+        - name: tenancy-replies
+          value:
+            model: string
+            transforms:
+              guarded:
+                authn_jwt: []
+              encryption:
+                vault:
+                  secrets:
+                    - payload-key
+              disclosure:
+                action: redact
     exit: kafka_cache_server
   kafka_cache_server:
     type: kafka
@@ -659,58 +819,115 @@ bindings:
         - northside-requests
         - city-vets-requests
         - tenancy-requests
+      topics:
+        - name: happy-paws-requests
+          value:
+            model: string
+            transforms:
+              guarded:
+                kafka_fetch:
+                  - a2a:fetch
+              encryption:
+                vault:
+                  secrets:
+                    - payload-key
+              disclosure:
+                action: redact
+        - name: northside-requests
+          value:
+            model: string
+            transforms:
+              guarded:
+                kafka_fetch:
+                  - a2a:fetch
+              encryption:
+                vault:
+                  secrets:
+                    - payload-key
+              disclosure:
+                action: redact
+        - name: city-vets-requests
+          value:
+            model: string
+            transforms:
+              guarded:
+                kafka_fetch:
+                  - a2a:fetch
+              encryption:
+                vault:
+                  secrets:
+                    - payload-key
+              disclosure:
+                action: redact
+        - name: tenancy-requests
+          value:
+            model: string
+            transforms:
+              guarded:
+                kafka_fetch:
+                  - a2a:fetch
+              encryption:
+                vault:
+                  secrets:
+                    - payload-key
+              disclosure:
+                action: redact
+        - name: happy-paws-replies
+          value:
+            model: string
+            transforms:
+              guarded:
+                authn_jwt: []
+              encryption:
+                vault:
+                  secrets:
+                    - payload-key
+              disclosure:
+                action: redact
+        - name: northside-replies
+          value:
+            model: string
+            transforms:
+              guarded:
+                authn_jwt: []
+              encryption:
+                vault:
+                  secrets:
+                    - payload-key
+              disclosure:
+                action: redact
+        - name: city-vets-replies
+          value:
+            model: string
+            transforms:
+              guarded:
+                authn_jwt: []
+              encryption:
+                vault:
+                  secrets:
+                    - payload-key
+              disclosure:
+                action: redact
+        - name: tenancy-replies
+          value:
+            model: string
+            transforms:
+              guarded:
+                authn_jwt: []
+              encryption:
+                vault:
+                  secrets:
+                    - payload-key
+              disclosure:
+                action: redact
     exit: kafka_client
   kafka_client:
     type: kafka
     kind: client
     options:
       servers:
-        - zilla:9095
-      authorization:
-        kafka_sasl:
-          credentials:
-            mechanism: plain
-            username: zilla
-            password: zilla
+        - kafka:29092
     exit: kafka_tcp_client
   kafka_tcp_client:
-    type: tcp
-    kind: client
-
-  kafka_proxy_tcp_server:
-    type: tcp
-    kind: server
-    options:
-      host: 0.0.0.0
-      port:
-        - 9095
-    exit: kafka_proxy
-  kafka_proxy:
-    type: kafka-proxy
-    kind: proxy
-    options:
-      topics:
-        - name: "*"
-          value:
-            model: bytes
-            transforms:
-              guarded:
-                kafka_sasl: []
-              encryption:
-                vault:
-                  secrets:
-                    - adoption-key
-      external:
-        host: zilla
-        port: 9095
-        authorization:
-          kafka_sasl:
-            mechanism: plain
-            pattern: "{username}:{password}"
-      internal:
-        host: kafka
-        port: 29092
-    exit: kafka_proxy_tcp_client
-  kafka_proxy_tcp_client:
     type: tcp
     kind: client

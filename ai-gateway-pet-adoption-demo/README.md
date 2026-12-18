@@ -14,7 +14,7 @@ token made for it alone, every agent call travels over Kafka, and every model an
                                     │               tenancy, needs consent ─┘   exchanges the token    │
                                     │                                           for each partner       │
                                     │                                              │                   │
-                                    │                                    kafka-proxy encrypts values ──┼─▶ Kafka
+                                    │                                      encrypts token and values ──┼─▶ Kafka
                                     │                                              │                   │
                                     │               kafka-a2a checks the partner token ─▶ a2a client ──┼─▶ partner agents
   agents ───────────────────▶ :7114 │ MCP           shelters, vets, tenancy, breeds ─▶ mcp-openapi ────┼─▶ tool REST APIs
@@ -37,12 +37,14 @@ What the demo shows:
   coordinator uses.
 - **Agents act on the user's behalf.** Ada signs in with Keycloak. For each partner, Zilla exchanges her token for one
   with that partner's audience (RFC 8693 token exchange), caches it per user, and puts it on the Kafka record. The
-  partner's side of Zilla checks it before calling the agent.
+  partner's side of Zilla decrypts and checks it before calling the agent.
 - **Consent the gateway enforces.** The tenancy check needs the `tenancy:verify` scope, which Keycloak adds to Ada's
   token only after she approves it on a consent screen. Without it, Zilla answers 403 and nothing reaches Kafka.
 - **Kafka between agents.** Every call to a partner agent goes through a request topic and a reply topic per partner.
-- **Encrypted in Kafka.** Zilla's `kafka-proxy` encrypts every record value on its way to Kafka with a key from a
-  filesystem vault, and decrypts it for Zilla on the way back. Kafka only ever stores ciphertext.
+- **Encrypted in Kafka.** The exchanged token travels in each record's `zilla:credentials` header as a JWE, encrypted
+  with one key from a filesystem vault, and Zilla encrypts every record value with a second key. A reply is decrypted
+  only for the caller who is waiting for it, and a request only for `kafka-a2a`, which has a fetch identity of its own.
+  Kafka never stores a token or a message in the clear.
 - **Tools over MCP.** Agents call their REST APIs as MCP tools that Zilla generates from OpenAPI specs. Each agent calls
   with the token it was given, and Zilla checks that Keycloak issued it.
 - **Several LLM providers.** Agents send OpenAI-style requests to one Zilla listener, and the model name picks the
@@ -120,7 +122,9 @@ docker compose logs tenancy
 SendMessage aud="tenancy" azp=zilla-exchange sub=a6a0c1f4-7d2c-4c1a-9a51-0000000000ad scope="tenancy:verify"
 ```
 
-Read a topic straight from Kafka. The value is ciphertext, and the token travels in the `zilla:credentials` header:
+Read a topic straight from Kafka. The value is ciphertext, and the token in the `zilla:credentials` header is a JWE:
+five dot-separated parts, starting with `eyJhbGciOiJ2YXVsdC13cmFwIiwiZW5jIjoiQTI1NkdDTSIsImN0eSI6IkpXVCJ9`, the header
+`{"alg":"vault-wrap","enc":"A256GCM","cty":"JWT"}`:
 
 ```bash
 docker compose exec kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server kafka:29092 \
@@ -142,7 +146,7 @@ MCP tool calls, and LLM calls, tokens and latency per model.
 |---|---|
 | `etc/zilla.yaml` | The gateway: A2A listeners and routes, token exchange guards, Kafka, MCP and LLM |
 | `etc/specs/` | OpenAPI specs that Zilla turns into MCP tools |
-| `etc/vault/secrets.p12` | The AES-256 key, `adoption-key`, that encrypts Kafka record values (a demo key, password `generated`) |
+| `etc/vault/secrets.p12` | Two AES-256 keys: `kek` encrypts the token in each Kafka record, and `payload-key` encrypts record values (demo keys, password `generated`) |
 | `keycloak/realm.json` | The `pet-adoption` realm: Ada, the clients, the partner audiences and the `tenancy:verify` scope |
 | `agents/` | The coordinator and the partner agents |
 | `apis/` | The shelters, vets, tenancy and breeds REST APIs |
@@ -153,7 +157,12 @@ MCP tool calls, and LLM calls, tokens and latency per model.
 - Streaming calls through Kafka answer 502, so the chat UI calls the shelters directly with a plain message.
 - The first request after Zilla starts can take several seconds longer.
 - Zilla reads Keycloak's signing keys when it starts. If you recreate Keycloak, restart Zilla.
-- Only record values are encrypted. Headers, including the token in `zilla:credentials`, are stored as plain text.
+- Kafka headers other than `zilla:credentials`, such as the agent, operation and correlation ID, are stored as plain
+  text.
+- `kafka-a2a` also accepts a signed token that is not encrypted, written straight to a request topic, so only Zilla
+  should be allowed to write to the request topics.
+- The keys in `etc/vault/secrets.p12` and the `kafka_fetch` token, `KAFKA_FETCH_TOKEN` in `compose.yaml`, are demo
+  fixtures. Generate your own before using this anywhere real.
 
 ## Teardown
 

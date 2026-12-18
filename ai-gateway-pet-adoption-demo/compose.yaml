@@ -36,6 +36,7 @@ services:
       ZILLA_PLUS_LICENSE_KEY: ${ZILLA_PLUS_LICENSE_KEY:-}
       KEYCLOAK_ISSUER: http://localhost:${KEYCLOAK_PORT:-8080}/realms/pet-adoption
       ZILLA_EXCHANGE_SECRET: zilla-exchange-secret
+      KAFKA_FETCH_TOKEN: eyJhbGciOiJSUzI1NiIsImtpZCI6ImZldGNoIn0.eyJpc3MiOiJodHRwczovL3BldC1hZG9wdGlvbi5leGFtcGxlLmNvbSIsImF1ZCI6ImthZmthLWEyYS1mZXRjaCIsInN1YiI6ImthZmthLWEyYS1mZXRjaCIsInNjb3BlIjoiYTJhOmZldGNoIiwiZXhwIjo0MDcwOTA4ODAwfQ.6oiaqBzpNujNwU47pIusuZq_CWJnVX2JA9fKjgkmlxrpCxrA7npsfJpn-cxmv2cpT5sxFX8o8BRQY_zLdib5HPCKyiQ6Pfoz_KtuRChWORzi1tlI3l5z1HRgfjvXMsan6wmsSRcgXxrfmFkKsdPfo3f-e0qKYhcNsAa-ZSsRudg4x3GXIPDdXgY1ou5qbXBIaGx1hK7A8c6zkJqKFDYL0qiQ7-IEsrwWqRSZo7DGA3kPKUBMhltKHCDjQO6O3n8iEC7Q3Se5ySBDycoHpNf3K8m1fdzWQ7vR-svLTherzrITNmbcw5TvGQJHKlbkHjyrq6ZMhZMkpO-X3RlnDBaHxA
     volumes:
       - ./etc:/etc/zilla:ro
     command: ["start", "-v", "-e"]
