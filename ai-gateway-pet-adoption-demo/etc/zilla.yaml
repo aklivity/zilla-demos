@@ -1,0 +1,933 @@
+---
+name: pet-adoption
+vaults:
+  secrets:
+    type: filesystem
+    options:
+      secrets:
+        store: vault/secrets.p12
+        type: pkcs12
+        password: generated
+        entries:
+          kek: kek
+          payload-key: payload-key
+guards:
+  kafka_fetch:
+    type: jwt
+    options:
+      issuer: https://pet-adoption.example.com
+      audience: kafka-a2a-fetch
+      keys:
+        - kty: RSA
+          n: 8e0KGGK3aDAXedS_51w6y7tFAoIAJKqQ58o081T3jo2CQMOOheEjqx8tAIb46xqFChsz1hFgxp03iI2JFTiX6hS2cFGMJDI0yvQwHvPFOhprOrJm5lk32J8p822DFJxg7T_nMbhmFxtq-4EETO9_MKqJCuKqoZdKucEfXIqrTq3s4hT7aiOWLKx0AjRILkiHiRhYrlEOTQGxpUrjEruW181O0EMaJXrK-nZkupCeh6VZpRYW0GcEIgViRnsLRlpfrLp1N6W0X2GEhdbhW9LexnJMSZKlDkU259D2IRWNSUfPArJZVGfmbffcJhyH2T7VPSApPXtTlmwtO4lywV5DuQ
+          e: AQAB
+          alg: RS256
+          kid: fetch
+  authn_jwt:
+    type: jwt
+    options:
+      issuer: ${{env.KEYCLOAK_ISSUER}}
+      audience: pet-adoption
+      keys: http://keycloak:8080/realms/pet-adoption/protocol/openid-connect/certs
+  tools_jwt:
+    type: jwt
+    options:
+      issuer: ${{env.KEYCLOAK_ISSUER}}
+      keys: http://keycloak:8080/realms/pet-adoption/protocol/openid-connect/certs
+  happy_paws_jwt:
+    type: jwt
+    options:
+      issuer: ${{env.KEYCLOAK_ISSUER}}
+      audience: happy-paws
+      keys: http://keycloak:8080/realms/pet-adoption/protocol/openid-connect/certs
+      encryption:
+        vault:
+          secrets:
+            - kek
+  northside_jwt:
+    type: jwt
+    options:
+      issuer: ${{env.KEYCLOAK_ISSUER}}
+      audience: northside
+      keys: http://keycloak:8080/realms/pet-adoption/protocol/openid-connect/certs
+      encryption:
+        vault:
+          secrets:
+            - kek
+  city_vets_jwt:
+    type: jwt
+    options:
+      issuer: ${{env.KEYCLOAK_ISSUER}}
+      audience: city-vets
+      keys: http://keycloak:8080/realms/pet-adoption/protocol/openid-connect/certs
+      encryption:
+        vault:
+          secrets:
+            - kek
+  tenancy_jwt:
+    type: jwt
+    options:
+      issuer: ${{env.KEYCLOAK_ISSUER}}
+      audience: tenancy
+      keys: http://keycloak:8080/realms/pet-adoption/protocol/openid-connect/certs
+      encryption:
+        vault:
+          secrets:
+            - kek
+  happy_paws_exchange:
+    type: oauth
+    store: token_cache
+    options:
+      grant: token-exchange
+      endpoint: http://keycloak:8080/realms/pet-adoption/protocol/openid-connect/token
+      audience: happy-paws
+      via: "${guarded['authn_jwt'].credentials}"
+      credentials:
+        client-id: zilla-exchange
+        client-secret: ${{env.ZILLA_EXCHANGE_SECRET}}
+      encryption:
+        vault:
+          secrets:
+            - kek
+  northside_exchange:
+    type: oauth
+    store: token_cache
+    options:
+      grant: token-exchange
+      endpoint: http://keycloak:8080/realms/pet-adoption/protocol/openid-connect/token
+      audience: northside
+      via: "${guarded['authn_jwt'].credentials}"
+      credentials:
+        client-id: zilla-exchange
+        client-secret: ${{env.ZILLA_EXCHANGE_SECRET}}
+      encryption:
+        vault:
+          secrets:
+            - kek
+  city_vets_exchange:
+    type: oauth
+    store: token_cache
+    options:
+      grant: token-exchange
+      endpoint: http://keycloak:8080/realms/pet-adoption/protocol/openid-connect/token
+      audience: city-vets
+      via: "${guarded['authn_jwt'].credentials}"
+      credentials:
+        client-id: zilla-exchange
+        client-secret: ${{env.ZILLA_EXCHANGE_SECRET}}
+      encryption:
+        vault:
+          secrets:
+            - kek
+  tenancy_exchange:
+    type: oauth
+    store: token_cache
+    options:
+      grant: token-exchange
+      endpoint: http://keycloak:8080/realms/pet-adoption/protocol/openid-connect/token
+      audience: tenancy
+      scope: tenancy:verify
+      via: "${guarded['authn_jwt'].credentials}"
+      credentials:
+        client-id: zilla-exchange
+        client-secret: ${{env.ZILLA_EXCHANGE_SECRET}}
+      encryption:
+        vault:
+          secrets:
+            - kek
+  llm_key:
+    type: inline
+stores:
+  token_cache:
+    type: memory
+catalogs:
+  spec_catalog:
+    type: filesystem
+    options:
+      subjects:
+        shelters:
+          path: specs/shelters.openapi.yaml
+        vets:
+          path: specs/vets.openapi.yaml
+        tenancy:
+          path: specs/tenancy.openapi.yaml
+        breeds:
+          path: specs/breeds.openapi.yaml
+telemetry:
+  metrics:
+    - a2a.message.send
+    - a2a.message.send.duration
+    - a2a.message.stream
+    - a2a.message.stream.duration
+    - a2a.task.completed
+    - a2a.task.failed
+    - a2a.task.input.required
+    - a2a.reset.bearer
+    - a2a.active.requests
+    - mcp.tools.call
+    - mcp.tools.call.duration
+    - llm.active.requests
+    - llm.duration
+    - llm.interactions
+    - llm.tokens.input
+    - llm.tokens.output
+    - llm.tokens.total
+  exporters:
+    stdout_logs_exporter:
+      type: stdout
+    prometheus_exporter:
+      type: prometheus
+      options:
+        endpoints:
+          - scheme: http
+            port: 7190
+            path: /metrics
+bindings:
+  north_tcp_server:
+    type: tcp
+    kind: server
+    options:
+      host: 0.0.0.0
+      port:
+        - 7117
+        - 7118
+        - 7114
+        - 7161
+    routes:
+      - when:
+          - port: 7117
+        exit: public_http_server
+      - when:
+          - port: 7118
+        exit: internal_http_server
+      - when:
+          - port: 7114
+        exit: mcp_http_server
+      - when:
+          - port: 7161
+        exit: llm_http_server
+
+  public_http_server:
+    type: http
+    kind: server
+    options:
+      authorization:
+        authn_jwt:
+          credentials:
+            headers:
+              authorization: Bearer {credentials}
+    exit: public_a2a_server
+  public_a2a_server:
+    type: a2a
+    kind: server
+    options:
+      authorization:
+        authn_jwt:
+          credentials: "Bearer {credentials}"
+    telemetry:
+      attributes:
+        agent: ${a2a.agent}
+        operation: ${a2a.operation}
+        outcome: ${a2a.outcome}
+      metrics:
+        - a2a.*
+    exit: public_a2a_proxy
+  public_a2a_proxy:
+    type: a2a
+    kind: proxy
+    routes:
+      - when:
+          - agent: coordinator
+        exit: coordinator_a2a_client
+      - when:
+          - agent: happy-paws
+        exit: happy_paws_a2a_kafka
+      - when:
+          - agent: northside
+        exit: northside_a2a_kafka
+
+  internal_http_server:
+    type: http
+    kind: server
+    options:
+      authorization:
+        authn_jwt:
+          credentials:
+            headers:
+              authorization: Bearer {credentials}
+    exit: internal_a2a_server
+  internal_a2a_server:
+    type: a2a
+    kind: server
+    options:
+      authorization:
+        authn_jwt:
+          credentials: "Bearer {credentials}"
+    telemetry:
+      attributes:
+        agent: ${a2a.agent}
+        operation: ${a2a.operation}
+        outcome: ${a2a.outcome}
+      metrics:
+        - a2a.*
+    exit: internal_a2a_proxy
+  internal_a2a_proxy:
+    type: a2a
+    kind: proxy
+    routes:
+      - when:
+          - agent: happy-paws
+        exit: happy_paws_a2a_kafka
+      - when:
+          - agent: northside
+        exit: northside_a2a_kafka
+      - when:
+          - agent: city-vets
+        exit: city_vets_a2a_kafka
+      - when:
+          - agent: tenancy
+        guarded:
+          authn_jwt:
+            - tenancy:verify
+        exit: tenancy_a2a_kafka
+
+  coordinator_a2a_client:
+    type: a2a
+    kind: client
+    options:
+      server: http://coordinator:8080/a2a/coordinator
+      authorization:
+        authn_jwt:
+          credentials: "Bearer {credentials}"
+    exit: south_http_client
+
+  happy_paws_a2a_kafka:
+    type: a2a-kafka
+    kind: proxy
+    options:
+      authorization:
+        happy_paws_exchange:
+          credentials: "Bearer {credentials}"
+    routes:
+      - when:
+          - agent: happy-paws
+        exit: kafka_cache_client
+        with:
+          topic: happy-paws-requests
+          acks: leader_only
+          reply-to: happy-paws-replies
+  northside_a2a_kafka:
+    type: a2a-kafka
+    kind: proxy
+    options:
+      authorization:
+        northside_exchange:
+          credentials: "Bearer {credentials}"
+    routes:
+      - when:
+          - agent: northside
+        exit: kafka_cache_client
+        with:
+          topic: northside-requests
+          acks: leader_only
+          reply-to: northside-replies
+  city_vets_a2a_kafka:
+    type: a2a-kafka
+    kind: proxy
+    options:
+      authorization:
+        city_vets_exchange:
+          credentials: "Bearer {credentials}"
+    routes:
+      - when:
+          - agent: city-vets
+        exit: kafka_cache_client
+        with:
+          topic: city-vets-requests
+          acks: leader_only
+          reply-to: city-vets-replies
+  tenancy_a2a_kafka:
+    type: a2a-kafka
+    kind: proxy
+    options:
+      authorization:
+        tenancy_exchange:
+          credentials: "Bearer {credentials}"
+    routes:
+      - when:
+          - agent: tenancy
+        exit: kafka_cache_client
+        with:
+          topic: tenancy-requests
+          acks: leader_only
+          reply-to: tenancy-replies
+
+  happy_paws_kafka_a2a:
+    type: kafka-a2a
+    kind: remote_server
+    entry: kafka_cache_client
+    options:
+      acks: leader_only
+      entry:
+        authorization:
+          kafka_fetch:
+            credentials: ${{env.KAFKA_FETCH_TOKEN}}
+      authorization:
+        happy_paws_jwt:
+          credentials: "Bearer {credentials}"
+    routes:
+      - when:
+          - topic: happy-paws-requests
+            reply-to: happy-paws-replies
+        exit: happy_paws_a2a_client
+  happy_paws_a2a_client:
+    type: a2a
+    kind: client
+    options:
+      server: http://happy-paws:8080/a2a/happy-paws
+      authorization:
+        happy_paws_jwt:
+          credentials: "Bearer {credentials}"
+    exit: south_http_client
+
+  northside_kafka_a2a:
+    type: kafka-a2a
+    kind: remote_server
+    entry: kafka_cache_client
+    options:
+      acks: leader_only
+      entry:
+        authorization:
+          kafka_fetch:
+            credentials: ${{env.KAFKA_FETCH_TOKEN}}
+      authorization:
+        northside_jwt:
+          credentials: "Bearer {credentials}"
+    routes:
+      - when:
+          - topic: northside-requests
+            reply-to: northside-replies
+        exit: northside_a2a_client
+  northside_a2a_client:
+    type: a2a
+    kind: client
+    options:
+      server: http://northside:8080/a2a/northside
+      authorization:
+        northside_jwt:
+          credentials: "Bearer {credentials}"
+    exit: south_http_client
+
+  city_vets_kafka_a2a:
+    type: kafka-a2a
+    kind: remote_server
+    entry: kafka_cache_client
+    options:
+      acks: leader_only
+      entry:
+        authorization:
+          kafka_fetch:
+            credentials: ${{env.KAFKA_FETCH_TOKEN}}
+      authorization:
+        city_vets_jwt:
+          credentials: "Bearer {credentials}"
+    routes:
+      - when:
+          - topic: city-vets-requests
+            reply-to: city-vets-replies
+        exit: city_vets_a2a_client
+  city_vets_a2a_client:
+    type: a2a
+    kind: client
+    options:
+      server: http://city-vets:8080/a2a/city-vets
+      authorization:
+        city_vets_jwt:
+          credentials: "Bearer {credentials}"
+    exit: south_http_client
+
+  tenancy_kafka_a2a:
+    type: kafka-a2a
+    kind: remote_server
+    entry: kafka_cache_client
+    options:
+      acks: leader_only
+      entry:
+        authorization:
+          kafka_fetch:
+            credentials: ${{env.KAFKA_FETCH_TOKEN}}
+      authorization:
+        tenancy_jwt:
+          credentials: "Bearer {credentials}"
+    routes:
+      - when:
+          - topic: tenancy-requests
+            reply-to: tenancy-replies
+        exit: tenancy_a2a_client
+  tenancy_a2a_client:
+    type: a2a
+    kind: client
+    options:
+      server: http://tenancy:8080/a2a/tenancy
+      authorization:
+        tenancy_jwt:
+          credentials: "Bearer {credentials}"
+    exit: south_http_client
+
+  mcp_http_server:
+    type: http
+    kind: server
+    options:
+      authorization:
+        tools_jwt:
+          credentials:
+            headers:
+              authorization: Bearer {credentials}
+    routes:
+      - when:
+          - headers:
+              :path: /mcp
+        exit: mcp_server
+        guarded:
+          tools_jwt: []
+  mcp_server:
+    type: mcp
+    kind: server
+    telemetry:
+      attributes:
+        method: ${mcp.method}
+        tool: ${mcp.tool}
+        outcome: ${mcp.outcome}
+      metrics:
+        - mcp.*
+    exit: mcp_proxy
+  mcp_proxy:
+    type: mcp
+    kind: proxy
+    routes:
+      - when:
+          - toolkit: shelters
+        exit: shelters_mcp_openapi
+      - when:
+          - toolkit: vets
+        exit: vets_mcp_openapi
+      - when:
+          - toolkit: tenancy
+        exit: tenancy_mcp_openapi
+      - when:
+          - toolkit: breeds
+        exit: breeds_mcp_openapi
+  shelters_mcp_openapi:
+    type: mcp-openapi
+    kind: client
+    options:
+      specs:
+        shelters:
+          catalog:
+            spec_catalog:
+              subject: shelters
+          server: http://shelter-api:4000
+      tools:
+        search_pets:
+          description: Search a shelter's adoptable pets by size and whether they are good with children.
+        submit_application:
+          description: Submit an adoption application for a pet at a shelter.
+        book_meeting:
+          description: Book a meet-and-greet with a pet at a shelter.
+    routes:
+      - when:
+          - tool: search_pets
+        with:
+          spec: shelters
+          operation: search_pets
+      - when:
+          - tool: submit_application
+        with:
+          spec: shelters
+          operation: submit_application
+      - when:
+          - tool: book_meeting
+        with:
+          spec: shelters
+          operation: book_meeting
+  vets_mcp_openapi:
+    type: mcp-openapi
+    kind: client
+    options:
+      specs:
+        vets:
+          catalog:
+            spec_catalog:
+              subject: vets
+          server: http://vets-api:4000
+      tools:
+        get_health:
+          description: Get a pet's health record from City Vets.
+    routes:
+      - when:
+          - tool: get_health
+        with:
+          spec: vets
+          operation: get_health
+  tenancy_mcp_openapi:
+    type: mcp-openapi
+    kind: client
+    options:
+      specs:
+        tenancy:
+          catalog:
+            spec_catalog:
+              subject: tenancy
+          server: http://tenancy-api:4000
+      tools:
+        get_tenancy:
+          description: Get a tenant's tenancy and the landlord's pet policy.
+    routes:
+      - when:
+          - tool: get_tenancy
+        with:
+          spec: tenancy
+          operation: get_tenancy
+  breeds_mcp_openapi:
+    type: mcp-openapi
+    kind: client
+    options:
+      specs:
+        breeds:
+          catalog:
+            spec_catalog:
+              subject: breeds
+          server: http://breeds-api:4000
+      tools:
+        get_breed:
+          description: Get a dog breed's size, energy and temperament.
+    routes:
+      - when:
+          - tool: get_breed
+        with:
+          spec: breeds
+          operation: get_breed
+
+  llm_http_server:
+    type: http
+    kind: server
+    exit: llm_server
+  llm_server:
+    type: llm
+    kind: server
+    options:
+      dialect: openai
+      authorization:
+        llm_key:
+          credentials: "Bearer {credentials}"
+    telemetry:
+      attributes:
+        requested: ${llm.request.model}
+        served: ${llm.response.model}
+      metrics:
+        - llm.*
+    exit: llm_proxy
+  llm_proxy:
+    type: llm
+    kind: proxy
+    routes:
+      - when:
+          - model:
+              - gpt-*
+        exit: openai_llm_client
+      - when:
+          - model:
+              - claude-*
+        exit: anthropic_llm_client
+      - when:
+          - model:
+              - gemini-*
+        exit: gemini_llm_client
+  openai_llm_client:
+    type: llm
+    kind: client
+    options:
+      dialect: openai
+      server: https://api.openai.com
+      authorization:
+        llm_key:
+          credentials: "Bearer {credentials}"
+    telemetry:
+      attributes:
+        requested: ${llm.request.model}
+        served: ${llm.response.model}
+      metrics:
+        - llm.*
+    exit: sys:http_client
+  anthropic_llm_client:
+    type: llm
+    kind: client
+    options:
+      dialect: anthropic
+      server: https://api.anthropic.com
+      authorization:
+        llm_key:
+          credentials: "{credentials}"
+    telemetry:
+      attributes:
+        requested: ${llm.request.model}
+        served: ${llm.response.model}
+      metrics:
+        - llm.*
+    exit: sys:http_client
+  gemini_llm_client:
+    type: llm
+    kind: client
+    options:
+      dialect: gemini
+      server: https://generativelanguage.googleapis.com
+      authorization:
+        llm_key:
+          credentials: "{credentials}"
+    telemetry:
+      attributes:
+        requested: ${llm.request.model}
+        served: ${llm.response.model}
+      metrics:
+        - llm.*
+    exit: sys:http_client
+
+  south_http_client:
+    type: http
+    kind: client
+    exit: south_tcp_client
+  south_tcp_client:
+    type: tcp
+    kind: client
+
+  kafka_cache_client:
+    type: kafka
+    kind: cache_client
+    options:
+      topics:
+        - name: happy-paws-requests
+          value:
+            model: string
+            transforms:
+              guarded:
+                kafka_fetch:
+                  - a2a:fetch
+              encryption:
+                vault:
+                  secrets:
+                    - payload-key
+              disclosure:
+                action: redact
+        - name: northside-requests
+          value:
+            model: string
+            transforms:
+              guarded:
+                kafka_fetch:
+                  - a2a:fetch
+              encryption:
+                vault:
+                  secrets:
+                    - payload-key
+              disclosure:
+                action: redact
+        - name: city-vets-requests
+          value:
+            model: string
+            transforms:
+              guarded:
+                kafka_fetch:
+                  - a2a:fetch
+              encryption:
+                vault:
+                  secrets:
+                    - payload-key
+              disclosure:
+                action: redact
+        - name: tenancy-requests
+          value:
+            model: string
+            transforms:
+              guarded:
+                kafka_fetch:
+                  - a2a:fetch
+              encryption:
+                vault:
+                  secrets:
+                    - payload-key
+              disclosure:
+                action: redact
+        - name: happy-paws-replies
+          value:
+            model: string
+            transforms:
+              guarded:
+                authn_jwt: []
+              encryption:
+                vault:
+                  secrets:
+                    - payload-key
+              disclosure:
+                action: redact
+        - name: northside-replies
+          value:
+            model: string
+            transforms:
+              guarded:
+                authn_jwt: []
+              encryption:
+                vault:
+                  secrets:
+                    - payload-key
+              disclosure:
+                action: redact
+        - name: city-vets-replies
+          value:
+            model: string
+            transforms:
+              guarded:
+                authn_jwt: []
+              encryption:
+                vault:
+                  secrets:
+                    - payload-key
+              disclosure:
+                action: redact
+        - name: tenancy-replies
+          value:
+            model: string
+            transforms:
+              guarded:
+                authn_jwt: []
+              encryption:
+                vault:
+                  secrets:
+                    - payload-key
+              disclosure:
+                action: redact
+    exit: kafka_cache_server
+  kafka_cache_server:
+    type: kafka
+    kind: cache_server
+    options:
+      bootstrap:
+        - happy-paws-replies
+        - northside-replies
+        - city-vets-replies
+        - tenancy-replies
+        - happy-paws-requests
+        - northside-requests
+        - city-vets-requests
+        - tenancy-requests
+      topics:
+        - name: happy-paws-requests
+          value:
+            model: string
+            transforms:
+              guarded:
+                kafka_fetch:
+                  - a2a:fetch
+              encryption:
+                vault:
+                  secrets:
+                    - payload-key
+              disclosure:
+                action: redact
+        - name: northside-requests
+          value:
+            model: string
+            transforms:
+              guarded:
+                kafka_fetch:
+                  - a2a:fetch
+              encryption:
+                vault:
+                  secrets:
+                    - payload-key
+              disclosure:
+                action: redact
+        - name: city-vets-requests
+          value:
+            model: string
+            transforms:
+              guarded:
+                kafka_fetch:
+                  - a2a:fetch
+              encryption:
+                vault:
+                  secrets:
+                    - payload-key
+              disclosure:
+                action: redact
+        - name: tenancy-requests
+          value:
+            model: string
+            transforms:
+              guarded:
+                kafka_fetch:
+                  - a2a:fetch
+              encryption:
+                vault:
+                  secrets:
+                    - payload-key
+              disclosure:
+                action: redact
+        - name: happy-paws-replies
+          value:
+            model: string
+            transforms:
+              guarded:
+                authn_jwt: []
+              encryption:
+                vault:
+                  secrets:
+                    - payload-key
+              disclosure:
+                action: redact
+        - name: northside-replies
+          value:
+            model: string
+            transforms:
+              guarded:
+                authn_jwt: []
+              encryption:
+                vault:
+                  secrets:
+                    - payload-key
+              disclosure:
+                action: redact
+        - name: city-vets-replies
+          value:
+            model: string
+            transforms:
+              guarded:
+                authn_jwt: []
+              encryption:
+                vault:
+                  secrets:
+                    - payload-key
+              disclosure:
+                action: redact
+        - name: tenancy-replies
+          value:
+            model: string
+            transforms:
+              guarded:
+                authn_jwt: []
+              encryption:
+                vault:
+                  secrets:
+                    - payload-key
+              disclosure:
+                action: redact
+    exit: kafka_client
+  kafka_client:
+    type: kafka
+    kind: client
+    options:
+      servers:
+        - kafka:29092
+    exit: kafka_tcp_client
+  kafka_tcp_client:
+    type: tcp
+    kind: client

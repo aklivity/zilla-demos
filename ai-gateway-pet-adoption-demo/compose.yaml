@@ -1,0 +1,292 @@
+name: ai-gateway-pet-adoption-demo
+
+x-node-health: &node-health
+  interval: 5s
+  timeout: 3s
+  retries: 15
+  start_period: 5s
+  start_interval: 250ms
+  test: ["CMD", "nc", "-z", "127.0.0.1", "8080"]
+
+x-api-health: &api-health
+  interval: 5s
+  timeout: 3s
+  retries: 15
+  start_period: 5s
+  start_interval: 250ms
+  test: ["CMD", "nc", "-z", "127.0.0.1", "4000"]
+
+services:
+  zilla:
+    image: ${ZILLA_IMAGE:-ghcr.io/aklivity/zilla-plus:2.4.0-rc1}
+    restart: unless-stopped
+    hostname: zilla
+    ports:
+      - ${ZILLA_PORT:-7117}:7117
+      - ${METRICS_PORT:-7190}:7190
+    healthcheck:
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 30s
+      start_interval: 250ms
+      test: ["CMD", "sh", "-c", "test -f /var/run/zilla/ready"]
+    environment:
+      ZILLA_INCUBATOR_ENABLED: "true"
+      ZILLA_PLUS_LICENSE_KEY: ${ZILLA_PLUS_LICENSE_KEY:-}
+      KEYCLOAK_ISSUER: http://localhost:${KEYCLOAK_PORT:-8080}/realms/pet-adoption
+      ZILLA_EXCHANGE_SECRET: zilla-exchange-secret
+      KAFKA_FETCH_TOKEN: eyJhbGciOiJSUzI1NiIsImtpZCI6ImZldGNoIn0.eyJpc3MiOiJodHRwczovL3BldC1hZG9wdGlvbi5leGFtcGxlLmNvbSIsImF1ZCI6ImthZmthLWEyYS1mZXRjaCIsInN1YiI6ImthZmthLWEyYS1mZXRjaCIsInNjb3BlIjoiYTJhOmZldGNoIiwiZXhwIjo0MDcwOTA4ODAwfQ.6oiaqBzpNujNwU47pIusuZq_CWJnVX2JA9fKjgkmlxrpCxrA7npsfJpn-cxmv2cpT5sxFX8o8BRQY_zLdib5HPCKyiQ6Pfoz_KtuRChWORzi1tlI3l5z1HRgfjvXMsan6wmsSRcgXxrfmFkKsdPfo3f-e0qKYhcNsAa-ZSsRudg4x3GXIPDdXgY1ou5qbXBIaGx1hK7A8c6zkJqKFDYL0qiQ7-IEsrwWqRSZo7DGA3kPKUBMhltKHCDjQO6O3n8iEC7Q3Se5ySBDycoHpNf3K8m1fdzWQ7vR-svLTherzrITNmbcw5TvGQJHKlbkHjyrq6ZMhZMkpO-X3RlnDBaHxA
+    volumes:
+      - ./etc:/etc/zilla:ro
+    command: ["start", "-v", "-e"]
+    depends_on:
+      keycloak:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.4
+    restart: unless-stopped
+    hostname: keycloak
+    command: ["start-dev", "--import-realm"]
+    ports:
+      - ${KEYCLOAK_PORT:-8080}:8080
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+      KC_HOSTNAME: http://localhost:${KEYCLOAK_PORT:-8080}
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+    volumes:
+      - ./keycloak:/opt/keycloak/data/import:ro
+    healthcheck:
+      interval: 5s
+      timeout: 5s
+      retries: 60
+      start_period: 90s
+      start_interval: 500ms
+      test:
+        - CMD-SHELL
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/8080 &&
+          printf 'GET /realms/pet-adoption/.well-known/openid-configuration HTTP/1.1\r\nHost: keycloak:8080\r\nConnection: close\r\n\r\n' >&3 &&
+          cat <&3 | grep -q '200 OK'
+
+  kafka:
+    image: apache/kafka:4.1.1
+    restart: unless-stopped
+    hostname: kafka
+    healthcheck:
+      test: /opt/kafka/bin/kafka-cluster.sh cluster-id --bootstrap-server kafka:29092 || exit 1
+      interval: 1s
+      timeout: 60s
+      retries: 60
+    environment:
+      KAFKA_NODE_ID: "1"
+      KAFKA_PROCESS_ROLES: "broker,controller"
+      KAFKA_CONTROLLER_QUORUM_VOTERS: "1@127.0.0.1:9093"
+      KAFKA_CONTROLLER_LISTENER_NAMES: "CONTROLLER"
+      KAFKA_LISTENERS: "INTERNAL://0.0.0.0:29092,CONTROLLER://0.0.0.0:9093"
+      KAFKA_ADVERTISED_LISTENERS: "INTERNAL://kafka:29092"
+      KAFKA_INTER_BROKER_LISTENER_NAME: "INTERNAL"
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: "INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT"
+      KAFKA_LOG_DIRS: "/tmp/logs"
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: "0"
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+
+  kafka-init:
+    image: apache/kafka:4.1.1
+    depends_on:
+      kafka:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        for party in happy-paws northside city-vets tenancy; do
+          for kind in requests replies; do
+            /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --create --if-not-exists --topic $$party-$$kind
+          done
+        done
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --list
+
+  coordinator:
+    image: node:20-alpine
+    restart: unless-stopped
+    hostname: coordinator
+    working_dir: /app
+    command: ["node", "coordinator.mjs"]
+    environment:
+      AGENT_SLUG: coordinator
+      AGENT_NAME: Adoption Coordinator
+      LLM_MODEL: claude-haiku-4-5
+      LLM_API_KEY: ${ANTHROPIC_API_KEY:-}
+    volumes:
+      - ./agents:/app:ro
+    healthcheck: *node-health
+
+  happy-paws:
+    image: node:20-alpine
+    restart: unless-stopped
+    hostname: happy-paws
+    working_dir: /app
+    command: ["node", "partner.mjs"]
+    environment:
+      AGENT_SLUG: happy-paws
+      AGENT_NAME: Happy Paws Rescue
+      LLM_MODEL: gpt-4o-mini
+      LLM_API_KEY: ${OPENAI_API_KEY:-}
+    volumes:
+      - ./agents:/app:ro
+    healthcheck: *node-health
+
+  northside:
+    image: node:20-alpine
+    restart: unless-stopped
+    hostname: northside
+    working_dir: /app
+    command: ["node", "partner.mjs"]
+    environment:
+      AGENT_SLUG: northside
+      AGENT_NAME: Northside Dogs Trust
+      LLM_MODEL: gemini-3.5-flash-lite
+      LLM_API_KEY: ${GEMINI_API_KEY:-}
+    volumes:
+      - ./agents:/app:ro
+    healthcheck: *node-health
+
+  city-vets:
+    image: node:20-alpine
+    restart: unless-stopped
+    hostname: city-vets
+    working_dir: /app
+    command: ["node", "partner.mjs"]
+    environment:
+      AGENT_SLUG: city-vets
+      AGENT_NAME: City Vets
+      LLM_MODEL: gemini-3.5-flash-lite
+      LLM_API_KEY: ${GEMINI_API_KEY:-}
+    volumes:
+      - ./agents:/app:ro
+    healthcheck: *node-health
+
+  tenancy:
+    image: node:20-alpine
+    restart: unless-stopped
+    hostname: tenancy
+    working_dir: /app
+    command: ["node", "partner.mjs"]
+    environment:
+      AGENT_SLUG: tenancy
+      AGENT_NAME: Tenancy reference service
+      LLM_MODEL: gpt-4o-mini
+      LLM_API_KEY: ${OPENAI_API_KEY:-}
+    volumes:
+      - ./agents:/app:ro
+    healthcheck: *node-health
+
+  shelter-api:
+    image: node:20-alpine
+    restart: unless-stopped
+    hostname: shelter-api
+    working_dir: /app
+    command: ["node", "server.mjs"]
+    environment:
+      API: shelters
+      PORT: "4000"
+    volumes:
+      - ./apis:/app:ro
+    healthcheck: *api-health
+
+  vets-api:
+    image: node:20-alpine
+    restart: unless-stopped
+    hostname: vets-api
+    working_dir: /app
+    command: ["node", "server.mjs"]
+    environment:
+      API: vets
+      PORT: "4000"
+    volumes:
+      - ./apis:/app:ro
+    healthcheck: *api-health
+
+  tenancy-api:
+    image: node:20-alpine
+    restart: unless-stopped
+    hostname: tenancy-api
+    working_dir: /app
+    command: ["node", "server.mjs"]
+    environment:
+      API: tenancy
+      PORT: "4000"
+    volumes:
+      - ./apis:/app:ro
+    healthcheck: *api-health
+
+  breeds-api:
+    image: node:20-alpine
+    restart: unless-stopped
+    hostname: breeds-api
+    working_dir: /app
+    command: ["node", "server.mjs"]
+    environment:
+      API: breeds
+      PORT: "4000"
+    volumes:
+      - ./apis:/app:ro
+    healthcheck: *api-health
+
+  chat-ui:
+    image: node:20-alpine
+    restart: unless-stopped
+    hostname: chat-ui
+    working_dir: /app
+    command: ["node", "server.mjs"]
+    ports:
+      - 7860:7860
+    environment:
+      PORT: "7860"
+      PUBLIC_URL: http://localhost:7860
+      KEYCLOAK_PUBLIC: http://localhost:${KEYCLOAK_PORT:-8080}
+      CLIENT_SECRET: chat-ui-secret
+    volumes:
+      - ./chat-ui:/app:ro
+    healthcheck:
+      interval: 5s
+      timeout: 3s
+      retries: 15
+      start_period: 5s
+      start_interval: 250ms
+      test: ["CMD", "nc", "-z", "127.0.0.1", "7860"]
+    depends_on:
+      zilla:
+        condition: service_healthy
+
+  prometheus:
+    image: prom/prometheus:v3.15.0
+    restart: unless-stopped
+    ports:
+      - ${PROMETHEUS_PORT:-9090}:9090
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    depends_on:
+      zilla:
+        condition: service_healthy
+
+  grafana:
+    image: grafana/grafana:13.2.3
+    restart: unless-stopped
+    ports:
+      - ${GRAFANA_PORT:-3000}:3000
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/pet-adoption.json
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on:
+      - prometheus

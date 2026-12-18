@@ -1,0 +1,132 @@
+openapi: 3.1.0
+info:
+  title: Shelters API
+  version: 1.0.0
+servers:
+  - url: http://shelter-api:4000
+paths:
+  /shelters/{shelter}/pets:
+    get:
+      operationId: search_pets
+      summary: Search a shelter's adoptable pets
+      parameters:
+        - name: shelter
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [happy-paws, northside]
+        - name: size
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [small, medium, large]
+        - name: goodWithKids
+          in: query
+          required: false
+          schema:
+            type: boolean
+      responses:
+        "200":
+          description: Adoptable pets
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  pets:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Pet"
+  /shelters/{shelter}/applications:
+    post:
+      operationId: submit_application
+      summary: Submit an adoption application
+      parameters:
+        - name: shelter
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [happy-paws, northside]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [petId, applicantId, applicantName]
+              properties:
+                petId:
+                  type: string
+                applicantId:
+                  type: string
+                applicantName:
+                  type: string
+      responses:
+        "201":
+          description: Application received
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  applicationId:
+                    type: string
+                  status:
+                    type: string
+  /shelters/{shelter}/meetings:
+    post:
+      operationId: book_meeting
+      summary: Book a meet-and-greet with a pet
+      parameters:
+        - name: shelter
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [happy-paws, northside]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [petId, applicantId]
+              properties:
+                petId:
+                  type: string
+                applicantId:
+                  type: string
+      responses:
+        "201":
+          description: Meeting booked
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  meetingId:
+                    type: string
+                  slot:
+                    type: string
+components:
+  schemas:
+    Pet:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        breed:
+          type: string
+        ageYears:
+          type: integer
+        size:
+          type: string
+        goodWithKids:
+          type: boolean
+        notes:
+          type: string

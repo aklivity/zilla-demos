@@ -1,0 +1,35 @@
+openapi: 3.1.0
+info:
+  title: Tenancy reference API
+  version: 1.0.0
+servers:
+  - url: http://tenancy-api:4000
+paths:
+  /tenants/{tenantId}:
+    get:
+      operationId: get_tenancy
+      summary: Get a tenant's tenancy and the landlord's pet policy
+      parameters:
+        - name: tenantId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Tenancy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  tenantId:
+                    type: string
+                  address:
+                    type: string
+                  landlord:
+                    type: string
+                  petsAllowed:
+                    type: boolean
+                  maxPetSize:
+                    type: string

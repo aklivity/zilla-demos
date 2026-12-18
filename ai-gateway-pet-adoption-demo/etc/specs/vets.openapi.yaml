@@ -1,0 +1,39 @@
+openapi: 3.1.0
+info:
+  title: City Vets API
+  version: 1.0.0
+servers:
+  - url: http://vets-api:4000
+paths:
+  /pets/{petId}/health:
+    get:
+      operationId: get_health
+      summary: Get a pet's health record
+      parameters:
+        - name: petId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Health record
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  petId:
+                    type: string
+                  vaccinated:
+                    type: boolean
+                  neutered:
+                    type: boolean
+                  conditions:
+                    type: array
+                    items:
+                      type: string
+                  lastCheckup:
+                    type: string
+                  fitForAdoption:
+                    type: boolean
