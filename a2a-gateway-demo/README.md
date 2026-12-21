@@ -4,17 +4,10 @@ Plan a trip with three [A2A](https://a2a-protocol.org) agents behind one Zilla e
 token, routes by agent, answers discovery, delivers push notifications to webhooks, and serves the same agents to
 AG-UI frontends.
 
-```text
-                                    ┌──────────────────── Zilla ────────────────────┐
- Gradio app / curl ── JWT ──▶ :7118 │ A2A server  push ─────────────────────────────┼─▶ webhook
-                                    │   └─ A2A proxy  card cache, discovery         │
- AG-UI frontend ───── JWT ──▶ :7117 │ AG-UI server ─▶ agui-a2a ─┘                   │
-                                    │        ├─ weather ─▶ a2a client ──────────────┼─▶ weather-agent ─▶ weather REST API
-                                    │        ├─ flights ─▶ a2a client ──────────────┼─▶ flights-agent
-                                    │        ├─ hotels  ─▶ a2a-openapi ─────────────┼─▶ hotels REST API
-                                    │        └─ discovery (served by Zilla)         │
-                                    └───────────────────────────────────────────────┘
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".assets/a2a_demo_flow.png">
+  <img src=".assets/a2a_demo_flow_light.png" alt="Clients and AG-UI frontends call Zilla on ports 7118 and 7117, which routes to the weather and flights agents, serves the hotels REST API as an agent, answers discovery, and posts push notifications to the webhook">
+</picture>
 
 - **weather** is an A2A agent over HTTP. It streams forecasts from the weather REST API, and runs a long rain-alert
   task when asked to alert you.
@@ -142,13 +135,10 @@ Teams parts of the config are uncommented. Zilla Plus adds two bindings that put
 `slack-a2a` answers as a Slack app, and `msft-teams-a2a` answers as a Teams bot. Both stream the weather agent's reply
 into the conversation as it arrives. Add Slack, Teams, or both.
 
-```text
-                                   ┌──────────────────────── Zilla Plus ────────────────────────┐
- Slack ── signed event ──▶ tunnel ─┼─▶ :7119 /slack/events ─▶ slack-a2a ──────▶ a2a client ─────┼─▶ weather-agent
- Teams ── Bot Framework ─▶ tunnel ─┼─▶ :7119 /api/messages ─▶ msft-teams-a2a ─▶ a2a client ─────┼─▶ weather-agent-entra
-                                   │                                 exchanges the user's token │
-                                   └────────────────────────────────────────────────────────────┘
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".assets/slack_flow.png">
+  <img src=".assets/slack_flow_light.png" alt="Slack sends a signed event through the tunnel to Zilla Plus on port 7119, where slack-a2a hands it to the a2a client and on to the weather agent">
+</picture>
 
 ### Switch to Zilla Plus
 
