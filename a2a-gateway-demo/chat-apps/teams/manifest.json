@@ -1,6 +1,6 @@
 {
-  "$schema": "https://developer.microsoft.com/json-schemas/teams/v1.24/MicrosoftTeams.schema.json",
-  "manifestVersion": "1.24",
+  "$schema": "https://developer.microsoft.com/json-schemas/teams/v1.25/MicrosoftTeams.schema.json",
+  "manifestVersion": "1.25",
   "version": "1.0.0",
   "id": "TEAMS_PACKAGE_ID",
   "developer": {
@@ -22,6 +22,7 @@
       "scopes": ["personal", "team", "groupChat"]
     }
   ],
+  "supportsChannelFeatures": "tier1",
   "validDomains": ["token.botframework.com"],
   "webApplicationInfo": {
     "id": "TEAMS_APP_ID",
