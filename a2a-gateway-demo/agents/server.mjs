@@ -1,4 +1,5 @@
 import { createServer } from "node:http";
+import { createPublicKey, verify } from "node:crypto";
 
 const env = process.env;
 const PORT = Number(env.PORT ?? 8080);
@@ -6,11 +7,12 @@ const SLUG = env.AGENT_SLUG;
 const WEATHER_API = env.WEATHER_API ?? "http://weather-api:4010";
 const WATCH_CHECKS = Number(env.WATCH_CHECKS ?? 3);
 const WATCH_INTERVAL_MS = Number(env.WATCH_INTERVAL_MS ?? 4000);
+const JWKS_URL = env.JWKS_URL;
 
 const card = {
     name: env.AGENT_NAME,
     description: env.AGENT_DESCRIPTION,
-    supportedInterfaces: [{ url: `http://${SLUG}-agent:${PORT}/a2a/${SLUG}`, protocolBinding: "JSONRPC", protocolVersion: "1.0" }],
+    supportedInterfaces: [{ url: env.AGENT_URL ?? `http://${SLUG}-agent:${PORT}/a2a/${SLUG}`, protocolBinding: "JSONRPC", protocolVersion: "1.0" }],
     version: "1.0.0",
     capabilities: { streaming: true, pushNotifications: true },
     defaultInputModes: ["text/plain"],
@@ -32,6 +34,7 @@ const WATCH = /\b(alert|notify|watch|let me know)\b/i;
 const tasks = new Map();
 const bookings = [];
 let seq = 0;
+let jwks;
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const textOf = message => (message?.parts ?? []).map(part => part.text ?? "").join(" ").trim();
@@ -96,7 +99,7 @@ function describe(f)
     return `${f.summary}, ${f.low_c} to ${f.high_c} °C, ${f.precipitation_pct}% chance of rain`;
 }
 
-function create(message)
+function create(message, user)
 {
     const id = `${SLUG}-task-${++seq}`;
     const task = {
@@ -105,7 +108,8 @@ function create(message)
         status: { state: "TASK_STATE_SUBMITTED" },
         artifacts: [],
         listeners: new Set(),
-        configs: new Map()
+        configs: new Map(),
+        user
     };
     tasks.set(id, task);
     return task;
@@ -132,6 +136,7 @@ function setStatus(task, state, note)
 function addArtifact(task, text, data)
 {
     const artifactId = `art-${task.id}`;
+    text = task.user ? `${text} (for ${task.user})` : text;
     task.artifacts = [{ artifactId, parts: data ? [{ text }, { data }] : [{ text }] }];
     const words = text.split(/(?<= )/);
     const size = Math.max(1, Math.ceil(words.length / 4));
@@ -256,9 +261,9 @@ function events(res, id, task)
     write({ task: view(task) });
 }
 
-async function send(res, id, message)
+async function send(res, id, message, user)
 {
-    const task = create(message);
+    const task = create(message, user);
     const running = start(task, message);
     if (!WATCH.test(textOf(message)))
     {
@@ -267,9 +272,9 @@ async function send(res, id, message)
     json(res, id, { task: view(task) });
 }
 
-function stream(res, id, message)
+function stream(res, id, message, user)
 {
-    const task = create(message);
+    const task = create(message, user);
     events(res, id, task);
     start(task, message);
 }
@@ -289,7 +294,32 @@ function pushConfig(task, configId)
     return { id: configId, taskId: task.id, ...task.configs.get(configId) };
 }
 
-function route(req, res, body)
+async function claimsOf(header)
+{
+    const [head, payload, signature] = (/^Bearer (\S+)$/.exec(header ?? "")?.[1] ?? "").split(".");
+    if (!signature)
+    {
+        return null;
+    }
+    try
+    {
+        jwks ??= (await (await fetch(JWKS_URL)).json()).keys;
+        const jwk = jwks.find(key => key.kid === JSON.parse(Buffer.from(head, "base64url")).kid);
+        const signed = jwk && verify("RSA-SHA256", Buffer.from(`${head}.${payload}`),
+            createPublicKey({ key: jwk, format: "jwk" }), Buffer.from(signature, "base64url"));
+        const claims = signed ? JSON.parse(Buffer.from(payload, "base64url")) : null;
+        const valid = claims && claims.iss === env.ISSUER && [claims.aud].flat().includes(env.AUDIENCE) &&
+            claims.exp > Date.now() / 1000;
+        return valid ? claims : null;
+    }
+    catch (error)
+    {
+        console.log(`token rejected: ${error.message}`);
+        return null;
+    }
+}
+
+async function route(req, res, body)
 {
     const path = new URL(req.url, "http://agent").pathname;
 
@@ -306,6 +336,15 @@ function route(req, res, body)
         return;
     }
 
+    const claims = JWKS_URL ? await claimsOf(req.headers.authorization) : {};
+    if (!claims)
+    {
+        res.writeHead(401, { "www-authenticate": `Bearer realm="${SLUG}"` });
+        res.end();
+        return;
+    }
+    const user = claims.name ?? claims.preferred_username ?? claims.sub;
+
     const { id, method, params = {} } = JSON.parse(body);
     const task = tasks.get(params.taskId ?? params.id);
     const configId = params.taskId ? params.id ?? params.configId : params.configId;
@@ -313,11 +352,11 @@ function route(req, res, body)
 
     if (method === "SendMessage")
     {
-        send(res, id, params.message);
+        send(res, id, params.message, user);
     }
     else if (method === "SendStreamingMessage")
     {
-        stream(res, id, params.message);
+        stream(res, id, params.message, user);
     }
     else if (!task)
     {

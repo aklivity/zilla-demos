@@ -1,0 +1,30 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/teams/v1.24/MicrosoftTeams.schema.json",
+  "manifestVersion": "1.24",
+  "version": "1.0.0",
+  "id": "TEAMS_PACKAGE_ID",
+  "developer": {
+    "name": "Example",
+    "websiteUrl": "https://www.example.com",
+    "privacyUrl": "https://www.example.com/privacy",
+    "termsOfUseUrl": "https://www.example.com/terms"
+  },
+  "name": { "short": "Zilla Weather" },
+  "description": {
+    "short": "Ask the weather agent",
+    "full": "The A2A weather agent, served by Zilla Plus as a Teams bot."
+  },
+  "icons": { "outline": "outline.png", "color": "color.png" },
+  "accentColor": "#2563EB",
+  "bots": [
+    {
+      "botId": "TEAMS_APP_ID",
+      "scopes": ["personal", "team", "groupChat"]
+    }
+  ],
+  "validDomains": ["token.botframework.com"],
+  "webApplicationInfo": {
+    "id": "TEAMS_APP_ID",
+    "resource": "api://botid-TEAMS_APP_ID"
+  }
+}
