@@ -276,10 +276,17 @@ ID token issued for it.
    In Teams, choose **Apps** > **Manage your apps** > **Upload an app** > **Upload a custom app**, and pick
    `zilla-weather.zip`.
 
+   <img src=".assets/teams_app_details.png" alt="The Zilla Weather app details in Teams while it is being added" height="320">
+   <img src=".assets/teams_app_added.png" alt="Teams confirming Zilla Weather was added, with an Open button" height="320">
+
 Open **Zilla Weather** in a 1:1 chat and send `What is the weather in Paris on Saturday?`. The agent refuses the first
 request, which carries no token, so Zilla answers with a sign-in card that Teams completes through single sign-on.
 Zilla then exchanges the sign-in token for one issued to the weather agent, and the reply streams in, ending with your
-name from that token. In a group chat or a channel, mention the app with the same question.
+name from that token.
+
+<img src=".assets/teams_dm.png" alt="Zilla Weather answering a 1:1 chat in Teams with the Paris forecast and the signed-in user's name" width="560">
+
+In a group chat or a channel, mention the app with the same question.
 
 ## Configuration
 
