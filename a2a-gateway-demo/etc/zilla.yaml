@@ -12,6 +12,35 @@ guards:
           e: AQAB
           alg: RS256
           kid: example
+  # Part 2 (Zilla Plus): Teams
+  # authn_teams:
+  #   type: jwt
+  #   options:
+  #     issuer: https://api.botframework.com
+  #     audience: ${{env.TEAMS_APP_ID}}
+  #     keys: https://login.botframework.com/v1/.well-known/keys
+  #     attributes:
+  #       serviceUrl: serviceurl
+  # authn_sso:
+  #   type: jwt
+  #   options:
+  #     issuer: https://login.microsoftonline.com/${{env.TEAMS_TENANT_ID}}/v2.0
+  #     audience: ${{env.TEAMS_APP_ID}}
+  #     keys: https://login.microsoftonline.com/${{env.TEAMS_TENANT_ID}}/discovery/v2.0/keys
+  # weather_obo:
+  #   type: oauth
+  #   store: chat_store
+  #   options:
+  #     grant: jwt-bearer
+  #     endpoint: https://login.microsoftonline.com/${{env.TEAMS_TENANT_ID}}/oauth2/v2.0/token
+  #     scope: api://${{env.WEATHER_APP_ID}}/access_as_user
+  #     via: "${guarded['authn_sso'].credentials}"
+  #     client-authentication: client-secret-post
+  #     credentials:
+  #       client-id: ${{env.TEAMS_APP_ID}}
+  #       client-secret: ${{env.TEAMS_APP_SECRET}}
+  #     parameters:
+  #       requested_token_use: on_behalf_of
 stores:
   card_store:
     type: memory
@@ -21,6 +50,9 @@ stores:
     type: memory
   agent_push_store:
     type: memory
+  # Part 2 (Zilla Plus)
+  # chat_store:
+  #   type: memory
 catalogs:
   spec_catalog:
     type: filesystem
@@ -45,6 +77,8 @@ bindings:
       port:
         - 7118
         - 7117
+        # Part 2 (Zilla Plus)
+        # - 7119
     routes:
       - when:
           - port: 7118
@@ -52,6 +86,10 @@ bindings:
       - when:
           - port: 7117
         exit: north_http_server_agui
+      # Part 2 (Zilla Plus)
+      # - when:
+      #     - port: 7119
+      #   exit: north_http_server_chat
 
   north_http_server_a2a:
     type: http
@@ -219,6 +257,78 @@ bindings:
       - with:
           spec: hotels
         exit: sys:http_client
+
+  # Part 2 (Zilla Plus)
+  # north_http_server_chat:
+  #   type: http
+  #   kind: server
+  #   routes:
+      # Part 2 (Zilla Plus): Slack
+      # - when:
+      #     - headers:
+      #         :path: /slack/events
+      #   exit: north_slack_server
+      # Part 2 (Zilla Plus): Teams
+      # - when:
+      #     - headers:
+      #         :path: /api/messages
+      #   exit: north_teams_server
+  # Part 2 (Zilla Plus): Slack
+  # north_slack_server:
+  #   type: slack-a2a
+  #   kind: server
+  #   options:
+  #     signing:
+  #       secret: ${{env.SLACK_SIGNING_SECRET}}
+  #     credentials:
+  #       token: ${{env.SLACK_BOT_TOKEN}}
+  #     team: ${{env.SLACK_TEAM_ID}}
+  #     api:
+  #       exit: sys:http_client
+  #       authority: slack.com:443
+  #     store: chat_store
+  #   exit: south_a2a_client_slack
+  # south_a2a_client_slack:
+  #   type: a2a
+  #   kind: client
+  #   options:
+  #     server: http://weather-agent:8080/a2a/weather
+  #   exit: sys:http_client
+  # Part 2 (Zilla Plus): Teams
+  # north_teams_server:
+  #   type: msft-teams-a2a
+  #   kind: server
+  #   options:
+  #     credentials:
+  #       client-id: ${{env.TEAMS_APP_ID}}
+  #       client-secret: ${{env.TEAMS_APP_SECRET}}
+  #       tenant: ${{env.TEAMS_TENANT_ID}}
+  #     authority: https://login.microsoftonline.com
+  #     store: chat_store
+  #     connector:
+  #       exit: sys:http_client
+  #     authorization:
+  #       authn_teams:
+  #         credentials: "Bearer {credentials}"
+  #     sso:
+  #       authorization:
+  #         authn_sso:
+  #           credentials: "{credentials}"
+  #   routes:
+  #     - when:
+  #         - conversation: personal
+  #         - conversation: group
+  #         - conversation: channel
+  #       exit: south_a2a_client_teams
+  # south_a2a_client_teams:
+  #   type: a2a
+  #   kind: client
+  #   options:
+  #     server: http://weather-agent-entra:8080/a2a/weather
+  #     authorization:
+  #       weather_obo:
+  #         credentials: "Bearer {credentials}"
+  #   exit: sys:http_client
 
   south_http_client_push:
     type: http
